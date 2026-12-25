@@ -7,6 +7,9 @@ import "@fontsource/manrope/800.css";
 import "./globals.css";
 import "@/styles/accessibility.css";
 import "@/styles/product-catalog.css";
+import "@/styles/operations.css";
+import "@/styles/collection.css";
+import "@/styles/navigation.css";
 import { DriverTrackingProvider } from "@/components/driver-tracking-provider";
 export const metadata: Metadata = {
   title: "SupplyLink · Your network, connected",

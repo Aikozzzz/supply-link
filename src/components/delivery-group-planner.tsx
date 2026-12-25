@@ -1,4 +1,5 @@
 "use client";
+import { shortReference } from "./order-cards";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Route } from "lucide-react";
@@ -97,7 +98,7 @@ export function DeliveryGroupPlanner({ viewer }: { viewer: Viewer }) {
     const changed = next.some((order, index) => order.id !== selected[index]);
     setSelected(next.map((order) => order.id));
     setSuggestion(
-      `${changed ? "Sequence updated." : "Already in nearest-stop order."} First drop-off: ${next[0].business} (${next[0].reference}).`,
+      `${changed ? "Sequence updated." : "Already in nearest-stop order."} First drop-off: ${next[0].business} (${shortReference(next[0].reference)}).`,
     );
   }
   return (
@@ -122,7 +123,13 @@ export function DeliveryGroupPlanner({ viewer }: { viewer: Viewer }) {
         Choose two to eight confirmed orders from one fulfilment location, set
         their drop-off order, then assign one driver.
       </p>
-      {query.isPending && <p role="status">Loading ready orders…</p>}
+      {query.isPending && (
+        <div
+          className="loading-block"
+          role="status"
+          aria-label="Loading ready orders"
+        />
+      )}
       {query.error && (
         <p className="form-error" role="alert">
           {query.error.message}
@@ -159,7 +166,7 @@ export function DeliveryGroupPlanner({ viewer }: { viewer: Viewer }) {
                   />
                   <span>
                     <strong>{order.business}</strong>
-                    <small>{order.reference}</small>
+                    <small>{shortReference(order.reference)}</small>
                     <small>{order.sourceName}</small>
                   </span>
                 </label>
@@ -225,7 +232,7 @@ export function DeliveryGroupPlanner({ viewer }: { viewer: Viewer }) {
                   <span className="stop-badge">{index + 1}</span>
                   <span>
                     <strong>{order.business}</strong>
-                    <small>{order.reference}</small>
+                    <small>{shortReference(order.reference)}</small>
                   </span>
                   <div>
                     <button

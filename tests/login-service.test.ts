@@ -41,7 +41,7 @@ describe("live portal authorisation", () => {
         username: "example",
         password: "test-password",
       }),
-    ).toEqual({ status: 200, redirectTo: "/sme" });
+    ).toEqual({ status: 200, redirectTo: "/sme/catalog" });
     expect(mocks.signIn).toHaveBeenCalledWith({
       email: "example@login.supplylink.invalid",
       password: "test-password",
@@ -91,7 +91,7 @@ describe("live portal authorisation", () => {
         username: "Mya Thida Longyi Shop",
         password: "test-password",
       }),
-    ).toEqual({ status: 200, redirectTo: "/sme" });
+    ).toEqual({ status: 200, redirectTo: "/sme/catalog" });
     expect(mocks.resolve).toHaveBeenCalledWith("sme", "mya thida longyi shop");
     expect(mocks.signIn).toHaveBeenCalledWith({
       email: "issued-uuid@login.supplylink.invalid",

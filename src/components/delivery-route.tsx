@@ -1,4 +1,5 @@
 "use client";
+import { shortReference } from "./order-cards";
 import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigation, RefreshCw, Route, Clock3 } from "lucide-react";
@@ -173,7 +174,8 @@ export function DeliveryRoute({
                     : `Drop-off ${stop.position}`}
                   {viewer.role !== "sme" && !focused && stop.business && (
                     <small>
-                      {stop.business} · {stop.reference}
+                      {stop.business}
+                      {stop.reference && ` · ${shortReference(stop.reference)}`}
                     </small>
                   )}
                 </span>

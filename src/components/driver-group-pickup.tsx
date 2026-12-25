@@ -1,4 +1,5 @@
 "use client";
+import { shortReference } from "./order-cards";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -117,7 +118,7 @@ function PickupGroup({
             <label className="group-order-option">
               <input
                 type="checkbox"
-                aria-label={`Collected ${stop.reference}`}
+                aria-label={`Collected ${shortReference(stop.reference)}`}
                 checked={selected.includes(stop.orderId)}
                 disabled={
                   !group.acceptedAt || !stop.canPickup || mutation.isPending
@@ -135,7 +136,7 @@ function PickupGroup({
                   {stop.position}. {stop.business}
                 </strong>
                 <small>
-                  {stop.reference} · {stop.pairs} pairs
+                  {shortReference(stop.reference)} · {stop.pairs} items
                 </small>
                 <small>
                   {!stop.active
@@ -245,6 +246,24 @@ export function DriverGroupPickup({
       className="panel driver-group-pickup"
       aria-label="Group acceptance and pickup"
     >
+      {from === "overview" &&
+        groups.map((group) => {
+          const next = group.stops.find((s) => s.canDeliver);
+          return next ? (
+            <div key={group.id} className="next-stop">
+              <div>
+                <h2>Next stop</h2>
+                <strong>{next.business}</strong>
+              </div>
+              <Link
+                className="button primary"
+                href={"/driver/deliveries/" + next.orderId + "?from=overview"}
+              >
+                Open navigation
+              </Link>
+            </div>
+          ) : null;
+        })}
       <div className="panel-heading">
         <h2>Group pickup</h2>
         <button

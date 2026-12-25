@@ -53,14 +53,20 @@ export function BranchStockMovements({
   updated,
   refresh,
   transferPagination,
+  activeTab,
+  changeTab,
 }: {
   data: WorkspaceData;
   viewer: Viewer;
   updated: (data: WorkspaceData, message?: string) => void | Promise<void>;
   refresh: () => Promise<unknown>;
   transferPagination?: ReactNode;
+  activeTab?: "manage" | "record";
+  changeTab?: (next: "manage" | "record") => void;
 }) {
-  const [tab, setTab] = useState<"manage" | "record">("manage");
+  const [localTab, setLocalTab] = useState<"manage" | "record">("manage");
+  const tab = activeTab ?? localTab;
+  const setTab = changeTab ?? setLocalTab;
   const branchId = viewer.branchId ?? "";
   const [page, setPage] = useState(1);
   const queryClient = useQueryClient();

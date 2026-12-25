@@ -10,7 +10,9 @@ import type { Order, WorkspaceData } from "../src/lib/domain";
 const action = vi.hoisted(() => vi.fn());
 vi.mock("../src/app/workflow-actions", () => ({ workflowAction: action }));
 vi.mock("next/image", () => ({
-  default: ({ sizes: _sizes, ...props }: any) => <img {...props} />,
+  default: ({ sizes: _sizes, unoptimized: _unoptimized, ...props }: any) => (
+    <img {...props} />
+  ),
 }));
 vi.mock("../src/components/location-picker", () => ({
   LocationPicker: ({ initialPin }: { initialPin?: unknown }) => (
@@ -128,6 +130,50 @@ it("shows the imported longyi styles and reviews a selected style before orderin
   await click("Remove");
   expect(host.textContent).toContain("Your cart is empty");
 });
+it("filters fabric colors without changing the cart or selected photo mode", async () => {
+  await mount();
+  const first = host.querySelector(".loom-card")!;
+  expect(first.querySelector(".loom-image > .fabric-detail")).toBeTruthy();
+  await click("Boxed");
+  expect(first.querySelector(".loom-image > .fabric-detail")).toBeNull();
+  await click("Add to cart", first);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Blue"]')!.click(),
+  );
+  const blue = host.querySelectorAll(".loom-card");
+  expect(blue.length).toBeGreaterThan(0);
+  expect(blue.length).toBeLessThan(data.products.length);
+  expect(blue[0].querySelector(".loom-image > .fabric-detail")).toBeNull();
+  expect(host.querySelector(".catalog-cart-bar")?.textContent).toContain(
+    "2 pieces",
+  );
+  await click("All styles");
+  expect(host.querySelectorAll(".loom-card")).toHaveLength(
+    data.products.length,
+  );
+});
+it("steps through wholesale multiples and stops at available stock", async () => {
+  data.products[0].stock = 5;
+  await mount();
+  const first = host.querySelector(".loom-card")!;
+  const increase = first.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Increase"]',
+  )!;
+  await act(async () => increase.click());
+  expect(first.querySelector("input")!.value).toBe("4");
+  expect(increase.disabled).toBe(true);
+  await click("Add to cart", first);
+  expect(first.querySelector<HTMLButtonElement>(".primary")!.disabled).toBe(
+    true,
+  );
+  await click("View cart");
+  expect(host.querySelector(".cart-item-actions")?.textContent).toContain(
+    "Pieces",
+  );
+  expect(
+    host.querySelector<HTMLInputElement>(".cart-item-actions input")!.value,
+  ).toBe("4");
+});
 it("prefills order details from the SME's saved account location", async () => {
   data.profile = {
     phone: "+959123456789",
@@ -144,9 +190,9 @@ it("prefills order details from the SME's saved account location", async () => {
   expect(
     (host.querySelector('[name="receiver"]') as HTMLInputElement).value,
   ).toBe("Mya Thida");
-  expect(host.querySelector("[data-initial-pin]")?.getAttribute("data-initial-pin")).toBe(
-    JSON.stringify({ latitude: 16.84, longitude: 96.17 }),
-  );
+  expect(
+    host.querySelector("[data-initial-pin]")?.getAttribute("data-initial-pin"),
+  ).toBe(JSON.stringify({ latitude: 16.84, longitude: 96.17 }));
 });
 it("preserves the retry key when order creation is interrupted and does not finish before evidence", async () => {
   await mount();
@@ -207,7 +253,7 @@ it("preserves the retry key when order creation is interrupted and does not fini
   );
   expect(fetch).toHaveBeenCalledOnce();
   expect(host.textContent).toContain("Your order is with HQ");
-  expect(host.textContent).toContain("Awaiting verification");
+  expect(host.textContent).toContain("Awaiting payment review");
   await click("View order");
   expect(viewOrder).toHaveBeenCalledWith(
     expect.objectContaining({ id: order.id, status: "Awaiting verification" }),

@@ -63,7 +63,7 @@ it.each([
     portal: "sme",
     name: "Example Longyi Shop",
     handler: smeLogin,
-    home: "/sme",
+    home: "/sme/catalog",
   },
   {
     portal: "driver",

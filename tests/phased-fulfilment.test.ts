@@ -132,7 +132,7 @@ beforeAll(async () => {
   );
   product = (
     await db.query<{ id: string }>(
-      "select id from public.products order by id limit 1",
+      "select id from public.products where active and brand='STT' order by id limit 1",
     )
   ).rows[0].id;
   await db.query(

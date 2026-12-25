@@ -1,4 +1,5 @@
 "use client";
+import { shortReference } from "./order-cards";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
@@ -59,6 +60,9 @@ const titles: Record<Step, string> = {
 
 export function SmeCheckout({
   data,
+  shopBasket,
+  startInCart = false,
+  changeView,
   viewer,
   search,
   query,
@@ -67,6 +71,9 @@ export function SmeCheckout({
   demo,
 }: {
   data: WorkspaceData;
+  shopBasket?: { basket: Cart; change: (next: Cart) => void };
+  startInCart?: boolean;
+  changeView?: (cart: boolean) => void;
   viewer: Viewer;
   search: string;
   query: WorkspaceQuery;
@@ -74,8 +81,10 @@ export function SmeCheckout({
   viewOrder: (order: Order) => void;
   demo: boolean;
 }) {
-  const [step, setStep] = useState<Step>("items");
-  const [basket, setBasket] = useState<Cart>({});
+  const [step, setStep] = useState<Step>(startInCart ? "cart" : "items");
+  const [localBasket, setLocalBasket] = useState<Cart>({});
+  const basket = shopBasket?.basket ?? localBasket;
+  const setBasket = shopBasket?.change ?? setLocalBasket;
   const [shop, setShop] = useState<Shop>({
     name: viewer.name,
     receiver: viewer.name,
@@ -102,6 +111,8 @@ export function SmeCheckout({
   }, [step]);
   function go(next: Step) {
     setError("");
+    if (next === "items" && startInCart) changeView?.(false);
+    else if (next === "cart" && !startInCart) changeView?.(true);
     setStep(next);
   }
   function nextFromCart() {
@@ -179,6 +190,7 @@ export function SmeCheckout({
         return;
       }
       setCreated(order);
+      shopBasket?.change({});
       retry.current = null;
       go("evidence");
       try {
@@ -318,7 +330,7 @@ export function SmeCheckout({
               {editable ? (
                 <div className="cart-item-actions">
                   <label>
-                    Pairs
+                    {productUnit(p) === "piece" ? "Pieces" : "Pairs"}
                     <input
                       aria-label={`${p.name} ${p.pack} cart quantity`}
                       type="number"
@@ -366,18 +378,20 @@ export function SmeCheckout({
       className={`sme-checkout checkout-stage-${step}`}
       aria-busy={pending}
     >
-      <ol className="checkout-steps" aria-label="Order progress">
-        {["Select items", "View cart", "Order"].map((label, i) => (
-          <li
-            key={label}
-            className={i === index ? "current" : i < index ? "complete" : ""}
-            aria-current={i === index ? "step" : undefined}
-          >
-            <span>{i < index ? <Check size={16} /> : i + 1}</span>
-            {label}
-          </li>
-        ))}
-      </ol>
+      {step !== "items" && (
+        <ol className="checkout-steps" aria-label="Order progress">
+          {["Select items", "View cart", "Order"].map((label, i) => (
+            <li
+              key={label}
+              className={i === index ? "current" : i < index ? "complete" : ""}
+              aria-current={i === index ? "step" : undefined}
+            >
+              <span>{i < index ? <Check size={16} /> : i + 1}</span>
+              {label}
+            </li>
+          ))}
+        </ol>
+      )}
       {step !== "items" && (
         <header className="checkout-heading">
           <div>
@@ -571,7 +585,7 @@ export function SmeCheckout({
             {cartList(false)}
             <p className="checkout-stock-note">
               Confirming saves your order and its quoted total. Next, upload
-              your transfer receipt to submit it for HQ verification.
+              your transfer receipt to submit it for HQ review.
             </p>
           </div>
           <div>
@@ -605,7 +619,9 @@ export function SmeCheckout({
             }}
           >
             <h3>Your order is saved</h3>
-            <p className="checkout-reference">{created.reference}</p>
+            <p className="checkout-reference">
+              {shortReference(created.reference)}
+            </p>
             <PaymentDestinations
               instructions={created.workflow?.instructions ?? ""}
               currentInstructions={data.settings?.instructions}
@@ -692,8 +708,8 @@ export function SmeCheckout({
           </p>
           <div className="checkout-success-reference">
             <small>Order reference</small>
-            <strong>{created.reference}</strong>
-            <span>Awaiting verification</span>
+            <strong>{shortReference(created.reference)}</strong>
+            <span>Awaiting payment review</span>
           </div>
           <div className="checkout-success-actions">
             <button

@@ -1,4 +1,5 @@
 "use client";
+import { shortReference } from "./order-cards";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Viewer } from "@/lib/domain";
@@ -283,7 +284,7 @@ export function DriverTrackingNotice({ viewer }: { viewer: Viewer }) {
   return (
     <aside className="tracking-notice" aria-label="Location sharing">
       <div>
-        <strong>{tracker.trip.reference}</strong>
+        <strong>{shortReference(tracker.trip.reference)}</strong>
         <p role="status">{tracker.message}</p>
       </div>
       <button

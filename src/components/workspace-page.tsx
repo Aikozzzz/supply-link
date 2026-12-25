@@ -12,6 +12,7 @@ export async function WorkspacePage({
   branchId,
   restoreOrderId,
   planningBranchId,
+  historyView = false,
 }: {
   section: string;
   role?: string;
@@ -19,11 +20,16 @@ export async function WorkspacePage({
   branchId?: string;
   restoreOrderId?: string;
   planningBranchId?: string;
+  historyView?: boolean;
 }) {
   const result = await loadWorkspace(
     role,
     requiredRole,
-    restoreOrderId ? { orderId: restoreOrderId } : undefined,
+    historyView
+      ? { status: "Done" }
+      : restoreOrderId
+        ? { orderId: restoreOrderId }
+        : undefined,
   );
   if (restoreOrderId && !result.data.selectedOrder) notFound();
   if (!canAccess(result.viewer.role, section))
@@ -40,9 +46,10 @@ export async function WorkspacePage({
       key={`${result.viewer.id}:${result.viewer.role}:${result.demo}`}
     >
       <Workspace
-        key={branchId ?? `${section}:${restoreOrderId ?? ""}`}
+        key={branchId ?? `${section}:${historyView}:${restoreOrderId ?? ""}`}
         {...result}
         section={section}
+        historyView={historyView}
         branchId={branchId}
         restoreOrderId={restoreOrderId}
         planningBranchId={planningBranchId}

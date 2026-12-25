@@ -25,6 +25,7 @@ export function PhasedFulfilment({
   const [source, setSource] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
   const [returnedConsignmentConfirmed, setReturnedConsignmentConfirmed] =
     useState(false);
   const lines =
@@ -74,6 +75,7 @@ export function PhasedFulfilment({
     setSource("");
     setQuantities({});
     setReason("");
+    setCancelReason("");
     setReturnedConsignmentConfirmed(false);
   }, [order.id]);
   const availability = (id: string, remaining: number) =>
@@ -157,9 +159,9 @@ export function PhasedFulfilment({
   return (
     <section
       className="workflow-section phased-fulfilment"
-      aria-label="Phased fulfilment"
+      aria-label="Split deliveries"
     >
-      <h4>{progress ? "Delivery progress" : "Arrange fulfilment in phases"}</h4>
+      <h4>{progress ? "Delivery progress" : "Plan split deliveries"}</h4>
       {progress && (
         <>
           <dl className="phase-progress">
@@ -178,14 +180,14 @@ export function PhasedFulfilment({
           </dl>
           {order.status === "Order remaining" && (
             <p className="inline-note">
-              Order remaining. Each phase keeps its own delivery status. Done
-              requires receipt and driver handover for every {unit}.
+              Order remaining. Each delivery has its own status. The driver and
+              shop must confirm every {unit}.
             </p>
           )}
           {current && (
             <div className="phase-current">
               <strong>
-                Phase {current.number} · {current.pairs} {units}
+                Delivery {current.number} · {current.pairs} {units}
               </strong>
               <p>
                 {current.source} ·{" "}
@@ -203,26 +205,26 @@ export function PhasedFulfilment({
               </ul>
               {current.received && (
                 <p className="inline-note">
-                  SME receipt recorded for this phase. Waiting for the driver’s
-                  handover confirmation.
+                  SME receipt recorded for this delivery. Waiting for the
+                  driver’s confirmation.
                 </p>
               )}
             </div>
           )}
           <details className="phase-history">
-            <summary>Phase history</summary>
+            <summary>Delivery history</summary>
             <ol>
               {progress.history.map((p) => (
                 <li key={p.id}>
                   <strong>
-                    Phase {p.number} · {p.pairs} {units} · {p.source}
+                    Delivery {p.number} · {p.pairs} {units} · {p.source}
                   </strong>
                   <small>
                     {p.state === "received"
-                      ? "Receipt and driver handover confirmed"
+                      ? "Shop and driver confirmed delivery"
                       : p.state === "cancelled"
                         ? "Cancelled"
-                        : `${p.received ? "SME receipt recorded" : "Awaiting SME receipt"} · ${p.handover ? "Driver handover recorded" : "Awaiting driver handover"}`}
+                        : `${p.received ? "SME receipt recorded" : "Awaiting SME receipt"} · ${p.handover ? "Driver confirmed" : "Waiting for driver confirmation"}`}
                   </small>
                 </li>
               ))}
@@ -233,7 +235,7 @@ export function PhasedFulfilment({
       {canPlan && (
         <details open={!!progress} className="phase-plan">
           <summary>
-            Plan phase {phaseNumber}
+            Plan delivery {phaseNumber}
             {progress ? ` · ${progress.remaining} ${units} outstanding` : ""}
           </summary>
           <label className="field">
@@ -260,7 +262,7 @@ export function PhasedFulfilment({
                 <strong>
                   {canDeliverInOneTrip
                     ? "Full delivery"
-                    : `Phased delivery · ${phaseQuantity} ${units}`}
+                    : `Partial delivery · ${phaseQuantity} ${units}`}
                 </strong>
               </div>
               <div className="phase-quantity-list">
@@ -277,12 +279,12 @@ export function PhasedFulfilment({
                         </strong>
                         <small>
                           {l.remaining} outstanding · {max} available for this
-                          phase
+                          delivery
                         </small>
                       </span>
                       <span>
                         <span className="sr-only">
-                          Phase {variantUnit(l.variant)}s for {l.variant}
+                          Delivery {variantUnit(l.variant)}s for {l.variant}
                         </span>
                         <input
                           aria-label={`Phase ${variantUnit(l.variant)}s for ${l.variant}`}
@@ -321,7 +323,7 @@ export function PhasedFulfilment({
             </label>
           )}
           <label className="field">
-            Phase reason (optional)
+            Delivery reason (optional)
             <textarea
               value={reason}
               maxLength={500}
@@ -332,7 +334,7 @@ export function PhasedFulfilment({
           </label>
           <p className="muted">
             {phaseQuantity} {units} in{" "}
-            {canDeliverInOneTrip ? "full delivery" : `phase ${phaseNumber}`}
+            {canDeliverInOneTrip ? "full delivery" : `delivery ${phaseNumber}`}
           </p>
           <button
             type="button"
@@ -354,31 +356,31 @@ export function PhasedFulfilment({
             {selectedSource === "hq"
               ? canDeliverInOneTrip
                 ? "Reserve full delivery at HQ"
-                : `Reserve HQ phase · ${phaseQuantity} ${units}`
+                : `Reserve HQ delivery · ${phaseQuantity} ${units}`
               : canDeliverInOneTrip
                 ? "Request full branch delivery"
-                : `Request branch phase · ${phaseQuantity} ${units}`}
+                : `Request branch delivery · ${phaseQuantity} ${units}`}
           </button>
         </details>
       )}
       {viewer.role === "hq" && current && current.state !== "dispatched" && (
         <details className="phase-plan">
-          <summary>Cancel this phase and replan</summary>
+          <summary>Cancel this delivery and replan</summary>
           <label className="field">
             Reason
             <textarea
-              value={reason}
+              value={cancelReason}
               maxLength={500}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => setCancelReason(e.target.value)}
             />
           </label>
           <button
             type="button"
             className="button secondary"
-            disabled={pending || reason.trim().length < 3}
-            onClick={() => act("phase_cancel", { reason })}
+            disabled={pending || cancelReason.trim().length < 3}
+            onClick={() => act("phase_cancel", { reason: cancelReason })}
           >
-            Cancel phase {current.number}
+            Cancel delivery {current.number}
           </button>
         </details>
       )}

@@ -1,44 +1,36 @@
 import Link from "next/link";
-import {
-  Store,
-  Truck,
-  Building2,
-  ShieldCheck,
-  ArrowUpRight,
-} from "lucide-react";
+import { Store, Truck, Building2, ShieldCheck, ArrowRight } from "lucide-react";
 import { AuthLayout } from "@/components/auth-layout";
 export default function Login() {
   return (
     <AuthLayout>
       <div className="portal-picker">
-        <span className="auth-brand-label">Oceanpride Longyi supplier</span>
-        <h1>Your work starts here.</h1>
-        <p>
-          Choose your portal and use the credentials provided by headquarters.
-        </p>
+        <div className="auth-kicker">Oceanpride Longyi</div>
+        <h1>Choose your portal</h1>
+        <p>Select where you work to sign in.</p>
         {[
           {
             role: "sme",
             title: "SME portal",
-            text: "Browse Oceanpride Longyi, place orders and track deliveries.",
+            text: "Browse styles, order stock and track deliveries.",
             icon: Store,
           },
           {
             role: "driver",
             title: "Driver portal",
-            text: "View assigned deliveries and handover details.",
+            text: "See your next stop and confirm deliveries.",
             icon: Truck,
           },
           {
             role: "branch",
             title: "Branch portal",
-            text: "Manage branch stock, retail sales and assigned deliveries.",
+            text: "Receive stock and record retail sales.",
             icon: Building2,
           },
           {
             role: "hq",
             title: "Headquarters",
-            text: "Manage stock, branches and issue login accounts.",
+            text: "Manage orders, inventory and accounts.",
             icon: ShieldCheck,
           },
         ].map((p) => (
@@ -47,17 +39,17 @@ export default function Login() {
             className="portal-choice"
             key={p.role}
           >
-            <p.icon size={24} />
+            <span className="portal-icon">
+              <p.icon size={21} aria-hidden />
+            </span>
             <span>
               <strong>{p.title}</strong>
               <small>{p.text}</small>
             </span>
-            <ArrowUpRight size={18} />
+            <ArrowRight size={18} />
           </Link>
         ))}
-        <small>
-          Accounts are created by HQ. Public sign-up is unavailable.
-        </small>
+        <small>Need an account? Contact headquarters.</small>
       </div>
     </AuthLayout>
   );

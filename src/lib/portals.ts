@@ -14,6 +14,7 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 export function portalHome(role: Role) {
+  if (role === "sme") return "/sme/catalog";
   return role !== "hq" ? `/${role}` : "/";
 }
 export function portalLogin(role: Role) {

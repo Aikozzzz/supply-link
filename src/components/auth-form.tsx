@@ -1,7 +1,21 @@
 "use client";
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { Eye, EyeOff, ShieldCheck, Truck, Store } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  Truck,
+  Store,
+  Building2,
+  ArrowRight,
+  ArrowLeftRight,
+  UserRound,
+  LockKeyhole,
+  CircleHelp,
+  ChevronDown,
+  LoaderCircle,
+} from "lucide-react";
 import { changePassword } from "@/app/actions";
 import { DEMO_PASSWORD, demoUsernames } from "@/lib/auth/demo-presets";
 import type { LoginPortal } from "@/lib/portals";
@@ -39,8 +53,12 @@ function PortalLoginForm({
     driver: "Driver",
     branch: "Branch",
   }[portal];
-  const PortalIcon =
-    portal === "driver" ? Truck : portal === "sme" ? Store : ShieldCheck;
+  const PortalIcon = {
+    driver: Truck,
+    sme: Store,
+    hq: ShieldCheck,
+    branch: Building2,
+  }[portal];
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -72,52 +90,55 @@ function PortalLoginForm({
   }
   return (
     <form className="auth-form" onSubmit={submit}>
-      <span className="portal-icon">
-        <PortalIcon size={24} aria-hidden="true" />
-      </span>
-      <span className="auth-brand-label">Oceanpride Longyi supplier</span>
-      <h1>{label} sign in</h1>
-      <p>
-        {portal === "sme"
-          ? "Order Oceanpride Longyi, follow deliveries and keep your shop moving."
-          : portal === "driver"
-            ? "Your assigned deliveries and handovers, in one place."
-            : portal === "branch"
-              ? "Your branch stock, refills, retail sales and assigned deliveries."
-              : "Manage Oceanpride Longyi stock, branches and business accounts."}
-      </p>
-      <div className="auth-issued-note">
-        <ShieldCheck size={17} aria-hidden="true" />
+      <div className="auth-context">
         <span>
-          {portal === "hq"
-            ? "Use your authorised headquarters account."
-            : "Use your account ID or full name and the password provided by HQ. There is no public sign-up."}
+          <PortalIcon size={19} aria-hidden />
+          {portal === "hq" ? label : label + " portal"}
         </span>
+        <Link href="/login">
+          <ArrowLeftRight size={15} aria-hidden />
+          Switch portal
+        </Link>
+      </div>
+      <div className="auth-heading">
+        <h1>Welcome back</h1>
+        <p>
+          {
+            {
+              sme: "Sign in to browse the collection and manage orders.",
+              driver: "Sign in to see your route and assigned deliveries.",
+              branch: "Sign in to manage branch stock and retail sales.",
+              hq: "Sign in to manage orders, inventory and branches.",
+            }[portal]
+          }
+        </p>
       </div>
       <label className="field">
-        Account ID or name
-        <input
-          name="username"
-          required
-          autoComplete="username"
-          autoCapitalize="none"
-          spellCheck={false}
-          maxLength={100}
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="Account ID or full name"
-          aria-describedby={error ? "login-error" : undefined}
-        />
+        Account ID or full name
+        <span className="auth-input">
+          <UserRound size={18} aria-hidden />
+          <input
+            name="username"
+            required
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={100}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="Enter your account ID or full name"
+            aria-describedby={error ? "login-error" : undefined}
+          />
+        </span>
       </label>
-      <small>
-        Use your full name as saved by HQ. If it is shared, use your account ID.
-      </small>
       <label className="field">
         Password
-        <span className="password-input">
+        <span className="auth-input password-input">
+          <LockKeyhole size={18} aria-hidden />
           <input
             name="password"
             aria-label="Password"
+            placeholder="Enter your password"
             required
             type={visible ? "text" : "password"}
             maxLength={128}
@@ -141,14 +162,31 @@ function PortalLoginForm({
         </p>
       )}
       <button className="button primary" disabled={pending}>
-        {pending ? "Signing in…" : `Sign in to ${label}`}
+        {pending ? (
+          <>
+            <LoaderCircle className="auth-spinner" size={18} aria-hidden />
+            Signing in…
+          </>
+        ) : (
+          <>
+            Sign in <ArrowRight size={18} aria-hidden />
+          </>
+        )}
       </button>
-      <small>Need credentials or a password reset? Contact headquarters.</small>
+      <details className="auth-help">
+        <summary>
+          <CircleHelp size={16} aria-hidden />
+          Need help signing in?
+          <ChevronDown size={16} aria-hidden />
+        </summary>
+        <p>
+          Use the name on your account. If someone shares your name, use your
+          account ID. Contact headquarters for a new account or password reset.
+        </p>
+      </details>
       {demo && (
         <div className="demo-credentials">
-          <strong>Local demo credentials</strong>
-          <span>Account ID: {demoUsernames[portal]}</span>
-          <span>Password: {DEMO_PASSWORD}</span>
+          <span>Local demo</span>
           <button
             type="button"
             className="text-link"
@@ -159,14 +197,8 @@ function PortalLoginForm({
           >
             Use sample credentials
           </button>
-          <small>
-            HQ-created demo accounts also work until the server restarts.
-          </small>
         </div>
       )}
-      <div className="portal-links">
-        <Link href="/login">Choose another portal</Link>
-      </div>
     </form>
   );
 }
@@ -179,7 +211,7 @@ function PasswordForm() {
       <span className="portal-icon">
         <ShieldCheck size={24} />
       </span>
-      <h1>Make this account yours.</h1>
+      <h1>Set a new password</h1>
       <p>
         Change your HQ-issued temporary password before entering your portal.
       </p>

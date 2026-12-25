@@ -766,64 +766,6 @@ tfoot {
   color: var(--muted);
   max-width: 650px;
 }
-.auth-page {
-  min-height: 100dvh;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.auth-story {
-  background: var(--forest);
-  color: white;
-  padding: 50px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.auth-story .brand {
-  color: white;
-}
-.auth-story .auth-slogan {
-  font-size: 48px;
-  max-width: 450px;
-  margin: 50px 0 20px;
-  letter-spacing: -2px;
-}
-.auth-story p {
-  max-width: 340px;
-  color: #d7d7d7;
-  line-height: 1.8;
-}
-.auth-story .network-art {
-  position: static;
-  width: 330px;
-  height: 230px;
-}
-.auth-content {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 35px;
-}
-.auth-form {
-  width: 350px;
-  max-width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-}
-.auth-form h1 {
-  font-size: 28px;
-}
-.auth-form > p {
-  font-size: 13px;
-  color: var(--muted);
-}
-.auth-form > .button {
-  margin-top: 5px;
-}
-.auth-form small {
-  color: var(--muted);
-}
 .branch-product-stock {
   margin-bottom: 28px;
   overflow: hidden;
@@ -961,25 +903,6 @@ tfoot {
   }
 }
 @media (max-width: 650px) {
-  .auth-page {
-    grid-template-columns: 1fr;
-  }
-  .auth-story {
-    padding: 28px;
-  }
-  .auth-story .auth-slogan {
-    font-size: 34px;
-    margin: 35px 0 15px;
-  }
-  .auth-story .network-art {
-    display: none;
-  }
-  .auth-story > small {
-    display: none;
-  }
-  .auth-content {
-    padding: 35px 25px;
-  }
   .form-grid {
     grid-template-columns: 1fr;
   }

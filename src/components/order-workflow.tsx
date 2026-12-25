@@ -1,4 +1,5 @@
 "use client";
+import { statusLabel, shortReference } from "./order-cards";
 import Link from "next/link";
 import { PaymentDestinations } from "./payment-destinations";
 import { LocationLink } from "./location-link";
@@ -93,6 +94,9 @@ export function OrderWorkflow({
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const retry = useRef<{ fingerprint: string; key: string } | null>(null);
+  const [declineReason, setDeclineReason] = useState("");
+  const [withdrawReason, setWithdrawReason] = useState("");
+  const [copied, setCopied] = useState(false);
   const [reason, setReason] = useState("");
   const [driver, setDriver] = useState(w?.driverId ?? "");
   const [checked, setChecked] = useState(false);
@@ -120,6 +124,19 @@ export function OrderWorkflow({
   const latest = w.evidence[0];
   const terminal = ["Done", "Cancelled"].includes(deliveryStatus);
   function act(action: string, payload: Record<string, unknown> = {}) {
+    const question =
+      action === "cancel"
+        ? "Cancel this order? This cannot be undone."
+        : action === "review_payment" && payload.decision === "reject"
+          ? "Reject this payment receipt? The shop will need to submit another receipt."
+          : action === "handoff_cancel"
+            ? "Cancel this branch request?"
+            : action === "handoff_decline"
+              ? "Decline this branch request?"
+              : action === "phase_cancel"
+                ? "Cancel this delivery and release its reserved stock?"
+                : null;
+    if (question && !window.confirm(question)) return;
     const body = {
       orderId: order.id,
       ...(w?.fulfilment?.current ? { phaseId: w.fulfilment.current.id } : {}),
@@ -179,12 +196,12 @@ export function OrderWorkflow({
               result.data.selectedOrder ??
               result.data.orders.find((item) => item.id === order.id);
             onReceiptConfirmed?.(
-              `${w?.fulfilment?.current ? `Phase ${w.fulfilment.current.number} receipt recorded` : "Full receipt confirmed"} for ${order.reference}. ${
+              `${w?.fulfilment?.current ? `Delivery ${w.fulfilment.current.number} receipt recorded` : "Full receipt confirmed"} for ${shortReference(order.reference)}. ${
                 receivedOrder?.status === "Done"
                   ? "Your order is complete."
                   : receivedOrder?.workflow?.fulfilment?.remaining
                     ? `${receivedOrder.workflow.fulfilment.remaining} ${units} remaining.`
-                    : "Awaiting driver handover."
+                    : "Waiting for the driver to confirm."
               }`,
             );
           }
@@ -247,33 +264,51 @@ export function OrderWorkflow({
     <div className="modal-form workflow-detail" aria-busy={pending}>
       <div className="workflow-heading">
         <div>
-          <span className="eyebrow">Oceanpride LONGYI WHOLESALE</span>
+          <span className="eyebrow">Order details</span>
           <h3>{sme ? "Order status" : order.business}</h3>
           {!sme && <p className="muted">{order.location}</p>}
         </div>
-        <span className={`workflow-status ${statusToneClass(order.status)}`}>
-          {order.status}
+        <span
+          data-status={order.status}
+          className={`workflow-status ${statusToneClass(order.status)}`}
+        >
+          {statusLabel(order.status)}
         </span>
       </div>
-      <button
-        type="button"
-        className="text-link workflow-refresh"
-        disabled={pending}
-        onClick={() =>
-          start(async () => {
+      <div className="workflow-buttons">
+        <button
+          className="text-link"
+          onClick={async () => {
             try {
-              await refresh();
-            } catch (error) {
-              setError(
-                error instanceof Error ? error.message : "Refresh failed.",
-              );
+              await navigator.clipboard.writeText(order.reference);
+              setCopied(true);
+            } catch {
+              setError("Copy this order ID: " + order.reference);
             }
-          })
-        }
-      >
-        <RefreshCw size={14} />
-        Refresh status
-      </button>
+          }}
+        >
+          {copied ? "Order ID copied" : "Copy full order ID"}
+        </button>
+        <button
+          type="button"
+          className="text-link workflow-refresh"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              try {
+                await refresh();
+              } catch (error) {
+                setError(
+                  error instanceof Error ? error.message : "Refresh failed.",
+                );
+              }
+            })
+          }
+        >
+          <RefreshCw size={14} />
+          Refresh status
+        </button>
+      </div>
       {error && (
         <p className="form-error" role="alert" tabIndex={-1}>
           {error}
@@ -355,8 +390,8 @@ export function OrderWorkflow({
           {[
             [w.paymentVerified, "Payment verified"],
             [w.reserved, "Stock reserved"],
-            [w.handover || order.status === "Done", "Driver handover"],
-            [w.received, "SME received"],
+            [w.handover || order.status === "Done", "Driver confirmed"],
+            [w.received, "Shop received"],
           ].map(([done, label]) => (
             <span key={String(label)} className={done ? "checked" : ""}>
               {done ? <CheckCircle2 size={15} /> : <Clock3 size={15} />} {label}
@@ -380,7 +415,7 @@ export function OrderWorkflow({
         <section className="workflow-section">
           <h4>
             <ShieldCheck size={17} />
-            Payment evidence
+            Payment receipts
           </h4>
           {sme && (
             <PaymentDestinations
@@ -395,7 +430,7 @@ export function OrderWorkflow({
             <div className="evidence-row" key={e.id}>
               <div>
                 <strong>
-                  Proof {e.version} · {e.status}
+                  Receipt {e.version} · {e.status}
                 </strong>
                 <small>
                   {e.reference} · {money(e.amount)} MMK
@@ -408,7 +443,7 @@ export function OrderWorkflow({
                 target="_blank"
                 rel="noreferrer"
               >
-                View private proof
+                View payment receipt
               </a>
             </div>
           ))}
@@ -459,7 +494,7 @@ export function OrderWorkflow({
                 </small>
                 <button className="button primary" disabled={pending}>
                   <Upload size={16} />
-                  {pending ? "Submitting…" : "Submit payment evidence"}
+                  {pending ? "Submitting…" : "Submit payment receipt"}
                 </button>
               </form>
             )}
@@ -501,19 +536,18 @@ export function OrderWorkflow({
                   >
                     Verify payment & reserve
                   </button>
-                  <button
-                    className="button secondary"
-                    disabled={pending || reason.trim().length < 3}
-                    onClick={() =>
+                  <ReasonAction
+                    key={latest.id}
+                    label="Reject payment"
+                    pending={pending}
+                    submit={(reason) =>
                       act("review_payment", {
                         evidenceId: latest.id,
                         decision: "reject",
                         reason,
                       })
                     }
-                  >
-                    Reject proof
-                  </button>
+                  />
                 </div>
               </div>
             )}
@@ -544,7 +578,7 @@ export function OrderWorkflow({
               <p>
                 Accepting reserves{" "}
                 {w.fulfilment?.current
-                  ? `only the ${w.fulfilment.current.pairs} ${units} in phase ${w.fulfilment.current.number}`
+                  ? `only the ${w.fulfilment.current.pairs} ${units} in delivery ${w.fulfilment.current.number}`
                   : `every ordered ${unit}`}{" "}
                 from dedicated wholesale backup stock. Retail stock stays
                 separate. Assign one of your branch drivers after acceptance.
@@ -563,8 +597,8 @@ export function OrderWorkflow({
               <label className="field">
                 Reason if declining
                 <textarea
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+                  value={declineReason}
+                  onChange={(e) => setDeclineReason(e.target.value)}
                   maxLength={1000}
                 />
               </label>
@@ -586,11 +620,13 @@ export function OrderWorkflow({
               </label>
               <button
                 className="button secondary"
-                disabled={pending || reason.trim().length < 3 || !declineCause}
+                disabled={
+                  pending || declineReason.trim().length < 3 || !declineCause
+                }
                 onClick={() =>
                   act("handoff_decline", {
                     handoffId: pendingHandoff.id,
-                    reason,
+                    reason: declineReason,
                     declineCause,
                   })
                 }
@@ -611,18 +647,18 @@ export function OrderWorkflow({
               <label className="field">
                 Reason to cancel request
                 <textarea
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+                  value={withdrawReason}
+                  onChange={(e) => setWithdrawReason(e.target.value)}
                   maxLength={1000}
                 />
               </label>
               <button
                 className="button secondary"
-                disabled={pending || reason.trim().length < 3}
+                disabled={pending || withdrawReason.trim().length < 3}
                 onClick={() =>
                   act("handoff_cancel", {
                     handoffId: pendingHandoff.id,
-                    reason,
+                    reason: withdrawReason,
                   })
                 }
               >
@@ -649,7 +685,7 @@ export function OrderWorkflow({
                 setBackupBranch(recommendedBackupBranch(order, branches));
             }}
           >
-            <summary>Arrange fulfilment from a branch</summary>
+            <summary>Arrange branch delivery</summary>
             <div className="workflow-form">
               <label className="field">
                 Receiving branch
@@ -763,7 +799,7 @@ export function OrderWorkflow({
           <section className="workflow-section">
             <h4>
               <Truck size={17} />
-              {branch ? "Branch delivery" : "Fulfilment"}
+              {branch ? "Branch delivery" : "Delivery"}
             </h4>
             <div className="workflow-form">
               {canFulfil &&
@@ -858,7 +894,7 @@ export function OrderWorkflow({
                       disabled={pending}
                       onClick={() => act("handover")}
                     >
-                      Report delivery handover
+                      Confirm delivery to shop
                     </button>
                   )}
               </div>
@@ -874,7 +910,7 @@ export function OrderWorkflow({
                         onChange={(e) => setFullReceipt(e.target.checked)}
                       />
                       {w.fulfilment?.current
-                        ? `I received all ${w.fulfilment.current.pairs} ${units} in phase ${w.fulfilment.current.number}.`
+                        ? `I received all ${w.fulfilment.current.pairs} ${units} in delivery ${w.fulfilment.current.number}.`
                         : `I received every ordered ${unit}, in full.`}
                     </label>
                     <button
@@ -883,20 +919,19 @@ export function OrderWorkflow({
                       onClick={() => act("receive", { fullReceipt })}
                     >
                       {w.fulfilment?.current
-                        ? `Confirm phase ${w.fulfilment.current.number} receipt`
+                        ? `Confirm delivery ${w.fulfilment.current.number} receipt`
                         : "Confirm full receipt"}
                     </button>
                   </>
                 )}
               {deliveryStatus === "Complete" && !w.received && (
                 <p className="muted">
-                  Driver handover and SME receipt are required before this
-                  becomes Done.
+                  Both the driver and shop must confirm delivery.
                 </p>
               )}
               {w.received && !w.handover && order.status !== "Done" && (
                 <p className="muted">
-                  SME receipt recorded. Waiting for driver handover.
+                  Shop received the order. Waiting for the driver to confirm.
                 </p>
               )}
               {isDriver &&
@@ -905,61 +940,77 @@ export function OrderWorkflow({
                     HQ will dispatch this order after preparation.
                   </p>
                 )}
-              <label className="field">
-                Issue, rejection or cancellation reason
-                <textarea
-                  value={reason}
-                  maxLength={1000}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Describe what happened and the required follow-up"
-                />
-              </label>
-              <div className="workflow-buttons">
-                {["Preparing", "Shipping", "Complete"].includes(
-                  deliveryStatus,
-                ) &&
-                  !(sme && deliveryStatus === "Preparing") && (
-                    <button
-                      className="button secondary"
-                      disabled={pending || reason.trim().length < 3}
-                      onClick={() => act("hold", { reason })}
-                    >
-                      Report issue / hold
-                    </button>
-                  )}
-                {hq && deliveryStatus === "On hold" && (
-                  <button
-                    className="button primary"
-                    disabled={
-                      pending ||
-                      reason.trim().length < 3 ||
-                      w.handoffPending ||
-                      w.replacementRequired
-                    }
-                    onClick={() => act("resolve", { reason })}
-                  >
-                    Record resolution & resume
-                  </button>
+              {["Preparing", "Shipping", "Complete"].includes(deliveryStatus) &&
+                !(sme && deliveryStatus === "Preparing") && (
+                  <ReasonAction
+                    label="Report issue and hold"
+                    pending={pending}
+                    submit={(reason) => act("hold", { reason })}
+                  />
                 )}
-                {(hq || (sme && !w.reserved && !w.paymentVerified)) &&
-                  [
-                    "Draft",
-                    "Awaiting verification",
-                    "Confirmed",
-                    "Preparing",
-                  ].includes(deliveryStatus) && (
-                    <button
-                      className="button secondary"
-                      disabled={pending || reason.trim().length < 3}
-                      onClick={() => act("cancel", { reason })}
-                    >
-                      Cancel order
-                    </button>
-                  )}
-              </div>
+              {hq && deliveryStatus === "On hold" && (
+                <ReasonAction
+                  label="Record resolution and resume"
+                  pending={
+                    pending || !!w.handoffPending || !!w.replacementRequired
+                  }
+                  submit={(reason) => act("resolve", { reason })}
+                />
+              )}
+              {(hq || (sme && !w.reserved && !w.paymentVerified)) &&
+                [
+                  "Draft",
+                  "Awaiting verification",
+                  "Confirmed",
+                  "Preparing",
+                ].includes(deliveryStatus) && (
+                  <ReasonAction
+                    label="Cancel order"
+                    pending={pending}
+                    submit={(reason) => act("cancel", { reason })}
+                  />
+                )}
             </div>
           </section>
         )}
     </div>
+  );
+}
+
+function ReasonAction({
+  label,
+  pending,
+  submit,
+}: {
+  label: string;
+  pending: boolean;
+  submit: (reason: string) => void;
+}) {
+  const [text, setText] = useState("");
+  return (
+    <details
+      className="reason-action"
+      name="order-action"
+      onToggle={(e) => {
+        if (!e.currentTarget.open) setText("");
+      }}
+    >
+      <summary>{label}</summary>
+      <label className="field">
+        Reason (at least 3 characters)
+        <textarea
+          maxLength={1000}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <button
+        className="button primary"
+        disabled={pending || text.trim().length < 3}
+        onClick={() => submit(text.trim())}
+      >
+        {label}
+      </button>
+    </details>
   );
 }

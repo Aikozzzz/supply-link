@@ -207,7 +207,7 @@ it("uses HQ verification for payment status and the latest proof for pending or 
   });
   await table();
   expect(host.querySelector(".sme-payment-status")?.textContent).toBe(
-    "Awaiting verification",
+    "Pending",
   );
   order.workflow!.evidence[1].status = "rejected";
   await table();
@@ -224,8 +224,8 @@ it("hides the SME’s shop details and activity while retaining their delivery a
     "Shop receiver",
     "Private shop notes",
     "Order activity",
-    "Payment evidence",
-    "View private proof",
+    "Payment receipts",
+    "View payment receipt",
   ])
     expect(host.textContent).not.toContain(text);
   expect(host.textContent).toContain("Order status");
@@ -237,12 +237,12 @@ it("retains payment evidence before verification and keeps HQ stock recovery aft
   order.workflow!.paymentVerified = false;
   order.status = "Awaiting verification";
   await workflow("sme");
-  expect(host.textContent).toContain("Payment evidence");
-  expect(host.textContent).toContain("Submit payment evidence");
+  expect(host.textContent).toContain("Payment receipts");
+  expect(host.textContent).toContain("Submit payment receipt");
   order.workflow!.paymentVerified = true;
   order.workflow!.reserved = false;
   await workflow("hq");
-  expect(host.textContent).not.toContain("Payment evidence");
+  expect(host.textContent).not.toContain("Payment receipts");
   expect(host.textContent).toContain("Retry stock reservation");
   expect(host.textContent).toContain("My private shop");
   expect(host.textContent).not.toContain("Order activity");
@@ -370,7 +370,9 @@ it.each([false, true])(
     const success = host.querySelector('[role="status"]')?.textContent;
     expect(success).toContain(`Full receipt confirmed for ${order.reference}`);
     expect(success).toContain(
-      driverHandover ? "Your order is complete." : "Awaiting driver handover.",
+      driverHandover
+        ? "Your order is complete."
+        : "Waiting for the driver to confirm.",
     );
   },
 );
@@ -385,4 +387,44 @@ it("keeps the receipt dialog open with an error when confirmation fails", async 
     "Resolve the delivery issue",
   );
   expect(host.querySelector('[role="status"]')).toBeNull();
+});
+
+it("keeps the full identifier off mobile cards while opening the original order", async () => {
+  order.reference = "OPL-99FB96EE-3C41-4400-ABCD-1234567890AB";
+  await table();
+  const card = host.querySelector(".order-cards article")!;
+  expect(card.textContent).toContain("OPL-99FB96EE");
+  expect(card.textContent).not.toContain(order.reference);
+  expect(card.textContent).toContain("MMK");
+  expect(card.querySelector("time")?.dateTime).toBe(order.date);
+  expect(card.querySelectorAll("button")).toHaveLength(1);
+  await act(async () => card.querySelector("button")!.click());
+  expect(openOrder).toHaveBeenCalledWith(order);
+});
+it("keeps payment and cancellation reasons separate and respects dismissed confirmations", async () => {
+  order.status = "Awaiting verification";
+  order.workflow!.paymentVerified = false;
+  order.workflow!.evidence[0].status = "pending";
+  await workflow("hq");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  try {
+    const actions = host.querySelectorAll(".reason-action");
+    expect(actions).toHaveLength(2);
+    for (const box of actions) {
+      const field = box.querySelector("textarea")!;
+      expect(field.value).toBe("");
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        )!.set!.call(field, "Review separately");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => box.querySelector("button")!.click());
+    }
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(action).not.toHaveBeenCalled();
+  } finally {
+    confirm.mockRestore();
+  }
 });

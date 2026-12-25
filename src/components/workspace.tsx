@@ -1,10 +1,14 @@
 "use client";
+import { OverviewStats } from "./overview-stats";
+import { OverviewTasks, DriverNext } from "./overview-tasks";
+import { OrderCards, shortReference, statusLabel } from "./order-cards";
 import { LocationLink } from "./location-link";
-import { BrandLogo } from "./brand-logo";
+import { WorkspaceNavigation } from "./workspace-navigation";
+import { useShopBasket } from "./use-shop-basket";
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   workspaceScope,
@@ -16,31 +20,23 @@ import {
 } from "@/lib/workflow/client";
 import {
   ArrowDownToLine,
-  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   Bell,
   Boxes,
-  Building2,
   CalendarDays,
   Check,
   CheckCheck,
-  ChevronDown,
   ChevronRight,
-  CircleHelp,
   ClipboardList,
   Clock3,
   CreditCard,
-  LayoutDashboard,
-  Leaf,
   LogOut,
   MapPin,
-  Menu,
   Package,
   Plus,
   RefreshCw,
   Search,
-  Settings,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
@@ -80,7 +76,6 @@ import { DriverManagement } from "./driver-management";
 import { DeliveryGroupPlanner } from "./delivery-group-planner";
 import { DriverGroupPickup } from "./driver-group-pickup";
 import { WorkflowAdmin } from "./workflow-admin";
-import { NetworkArt } from "./network-art";
 import { SmeCheckout } from "./sme-checkout";
 import { SmeOrdersTable } from "./sme-orders-table";
 import { StockPlanning } from "./stock-planning";
@@ -90,49 +85,17 @@ import { SmeLocationSettings } from "./sme-location-settings";
 import { workspaceHref, portalLogin } from "@/lib/portals";
 import { statusToneClass } from "@/lib/status-tone";
 
-type Nav = { key: string; label: string; icon: LucideIcon; badge?: string };
-const navigations: Record<Role, Nav[]> = {
-  hq: [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "orders", label: "Wholesale orders", icon: ClipboardList },
-    { key: "inventory", label: "Products & stock", icon: Package },
-    { key: "branches", label: "Branches", icon: Store },
-    { key: "drivers", label: "Driver", icon: Truck },
-    { key: "accounts", label: "Accounts & access", icon: Users },
-    { key: "reports", label: "Reports", icon: Wallet },
-    { key: "stock-planning", label: "Stock Planning", icon: Package },
-  ],
-  sme: [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "catalog", label: "Oceanpride catalog", icon: ShoppingBag },
-    { key: "orders", label: "My orders", icon: ClipboardList },
-    { key: "locations", label: "Supplier locations", icon: MapPin },
-  ],
-  branch: [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "deliveries", label: "Branch deliveries", icon: Truck },
-    { key: "sales", label: "Retail sales", icon: ShoppingBag },
-    { key: "inventory", label: "Branch stock", icon: Package },
-    { key: "stock-movements", label: "Stock Movement", icon: ArrowDownToLine },
-    { key: "reports", label: "Sales reports", icon: Wallet },
-  ],
-  driver: [
-    { key: "overview", label: "Overview", icon: LayoutDashboard },
-    { key: "deliveries", label: "My deliveries", icon: Truck },
-    { key: "help", label: "Driver guide", icon: CircleHelp },
-  ],
-};
 const sectionTitles: Record<string, string> = {
-  orders: "Wholesale orders",
+  orders: "Orders",
   inventory: "Products & stock",
   branches: "Your branch network",
-  drivers: "Driver",
+  drivers: "Drivers",
   accounts: "Accounts & access",
   reports: "Sales & operations",
-  "stock-planning": "Stock Planning",
-  "stock-movements": "Manage Stock Movement",
+  "stock-planning": "Stock planning",
+  "stock-movements": "Incoming stock",
   settings: "Workspace settings",
-  catalog: "Oceanpride product catalog",
+  catalog: "Product catalog",
   locations: "Supplier locations",
   sales: "Retail sales",
   deliveries: "Your deliveries",
@@ -158,10 +121,11 @@ function Icon({
 function Badge({ status }: { status: string }) {
   return (
     <span
+      data-status={status}
       className={`badge badge-${status.toLowerCase().replaceAll(" ", "-")} ${statusToneClass(status)}`}
     >
       <span className="status-dot" />
-      {status}
+      {statusLabel(status)}
     </span>
   );
 }
@@ -213,6 +177,7 @@ export function Workspace({
   branchId,
   restoreOrderId,
   planningBranchId,
+  historyView = false,
 }: {
   data: WorkspaceData;
   viewer: Viewer;
@@ -221,6 +186,7 @@ export function Workspace({
   branchId?: string;
   restoreOrderId?: string;
   planningBranchId?: string;
+  historyView?: boolean;
 }) {
   const [query, setQuery] = useState<WorkspaceQuery>(initialData.query ?? {});
   const [exporting, setExporting] = useState(false);
@@ -237,9 +203,6 @@ export function Workspace({
     "sme",
   );
   const [accountAddress, setAccountAddress] = useState("");
-  const [mobileNav, setMobileNav] = useState(false);
-  const [narrow, setNarrow] = useState(false);
-  const navRef = useRef<HTMLElement>(null);
   const [modal, setModal] = useState<
     "account" | "notifications" | "help" | "sale" | null
   >(null);
@@ -263,6 +226,17 @@ export function Workspace({
   );
   const router = useRouter();
   const role = viewer.role;
+  const view = useSearchParams().get("view");
+  const cartView = role === "sme" && section === "catalog" && view === "cart";
+  const recordView =
+    role === "branch" && section === "stock-movements" && view === "record";
+  const shop = useShopBasket(viewer, demo);
+  function switchView(next: string) {
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("view", next);
+    else url.searchParams.delete("view");
+    window.history.pushState(null, "", url);
+  }
   const queryClient = useQueryClient();
   const scope = workspaceScope(viewer, demo);
   const effectiveQuery = { ...query, orderId: selected?.id };
@@ -280,43 +254,7 @@ export function Workspace({
   const operationRetry = useRef<{ fingerprint: string; key: string } | null>(
     null,
   );
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 700px)");
-    const sync = () => setNarrow(query.matches);
-    sync();
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
-  useEffect(() => {
-    if (!narrow || !mobileNav) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const controls = () =>
-      Array.from(
-        navRef.current?.querySelectorAll<HTMLElement>(
-          "a[href],button:not(:disabled)",
-        ) ?? [],
-      ).filter((el) => el.offsetParent !== null);
-    controls()[0]?.focus();
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileNav(false);
-      if (event.key !== "Tab") return;
-      const items = controls(),
-        first = items[0],
-        last = items.at(-1);
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    };
-    document.addEventListener("keydown", keydown);
-    return () => {
-      document.removeEventListener("keydown", keydown);
-      previous?.focus();
-    };
-  }, [narrow, mobileNav]);
+
   useEffect(() => {
     const next = snapshot.data;
     if (snapshot.isPlaceholderData || !next?.query) return;
@@ -399,7 +337,7 @@ export function Workspace({
     setModal(which);
   }
   const href = (key: string) => workspaceHref(role, key, demo);
-  const nav = navigations[role];
+
   const attention = data.attentionOrders ?? data.orders;
   const awaiting = attention.filter(
     (o) => o.status === "Awaiting verification",
@@ -416,7 +354,7 @@ export function Workspace({
     retailCount: data.retailSales.length,
     pendingTransfers: 0,
   };
-  const retail = summary.retail;
+
   const refillRequests = role === "hq" ? (data.refillRequests ?? []) : [];
   const refillRequestCount =
     role === "hq" ? (data.refillRequestCount ?? refillRequests.length) : 0;
@@ -437,8 +375,8 @@ export function Workspace({
         return [
           {
             order,
-            title: "Branch delivery phase requested",
-            detail: `${order.reference} · review and accept the requested stock`,
+            title: "Branch delivery requested",
+            detail: `${shortReference(order.reference)} · review and accept the requested stock`,
           },
         ];
       }
@@ -451,8 +389,8 @@ export function Workspace({
         return [
           {
             order,
-            title: "Assign a driver to the branch phase",
-            detail: `${order.reference} · ${current.pairs} units reserved`,
+            title: "Assign a driver to the branch delivery",
+            detail: `${shortReference(order.reference)} · ${current.pairs} units reserved`,
           },
         ];
       }
@@ -463,8 +401,8 @@ export function Workspace({
         return [
           {
             order,
-            title: "Branch declined a delivery phase",
-            detail: `${latestPhase.branchName} · ${order.reference}`,
+            title: "Branch declined a delivery",
+            detail: `${latestPhase.branchName} · ${shortReference(order.reference)}`,
           },
         ];
       }
@@ -477,8 +415,8 @@ export function Workspace({
         return [
           {
             order,
-            title: "Branch accepted a delivery phase",
-            detail: `${latestPhase.branchName} · ${order.reference} · ${current.pairs} units`,
+            title: "Branch accepted a delivery",
+            detail: `${latestPhase.branchName} · ${shortReference(order.reference)} · ${current.pairs} units`,
           },
         ];
       }
@@ -488,8 +426,8 @@ export function Workspace({
       return [
         {
           order,
-          title: "Delivery phase updated",
-          detail: `${order.reference} · Phase ${current.number} ${current.state}`,
+          title: "Delivery updated",
+          detail: `${shortReference(order.reference)} · Phase ${current.number} ${current.state}`,
         },
       ];
     }
@@ -498,7 +436,7 @@ export function Workspace({
         {
           order,
           title: "Phased delivery assigned",
-          detail: `${order.reference} · Phase ${current.number} · ${current.pairs} units`,
+          detail: `${shortReference(order.reference)} · Phase ${current.number} · ${current.pairs} units`,
         },
       ];
     }
@@ -727,7 +665,7 @@ export function Workspace({
       () => setModal(null),
     );
   }
-
+  const [grouping, setGrouping] = useState(false);
   const orderTable = (limit?: number) =>
     role === "sme" ? (
       <SmeOrdersTable
@@ -735,88 +673,101 @@ export function Workspace({
         openOrder={setSelected}
       />
     ) : (
-      <div className="table-scroll">
-        <table className="orders-table">
-          <thead>
-            <tr>
-              <th>Order / business</th>
-              <th>Order value</th>
-              <th>Status</th>
-              <th className="date-column">Placed on</th>
-              <th>
-                <span className="sr-only">Open</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {matchedOrders.slice(0, limit).map((o) => (
-              <tr key={o.id}>
-                <td>
-                  <button
-                    className="business-cell"
-                    onClick={() => setSelected(o)}
-                  >
-                    <span
-                      className={`avatar avatar-${Number(o.id.slice(-1)) % 3}`}
-                    >
-                      {o.initials}
-                    </span>
-                    <span>
-                      <strong>{o.business}</strong>
-                      <small>
-                        {o.reference} <span className="dot-separator">·</span>{" "}
-                        {o.items} units
-                      </small>
-                    </span>
-                  </button>
-                </td>
-                <td className="amount">
-                  {money(total(o))}
-                  <small>MMK</small>
-                </td>
-                <td>
-                  <Badge status={o.status} />
-                  {o.workflow?.fulfilment?.current && (
-                    <small>
-                      Phase {o.workflow.fulfilment.current.number} ·{" "}
-                      {o.workflow.fulfilment.current.state === "requested"
-                        ? "Awaiting branch acceptance"
-                        : o.workflow.fulfilment.deliveryStatus}
-                    </small>
-                  )}
-                </td>
-                <td className="date-column muted">
-                  {new Date(o.date + "T00:00:00Z").toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                    timeZone: "UTC",
-                  })}
-                </td>
-                <td>
-                  <button
-                    className="icon-button"
-                    aria-label={`View ${o.reference}`}
-                    onClick={() => setSelected(o)}
-                  >
-                    <Icon icon={ChevronRight} size={17} />
-                  </button>
-                </td>
+      <>
+        <OrderCards orders={matchedOrders.slice(0, limit)} open={setSelected} />
+        <div
+          className={
+            matchedOrders.length
+              ? "table-scroll desktop-orders"
+              : "table-scroll empty-orders"
+          }
+        >
+          <table className="orders-table">
+            <thead>
+              <tr>
+                <th>Order / business</th>
+                <th>Order value</th>
+                <th>Status</th>
+                <th className="date-column">Placed on</th>
+                <th>
+                  <span className="sr-only">Open</span>
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {matchedOrders.length === 0 && (
-          <Empty
-            icon={ClipboardList}
-            title="No orders here yet"
-            text={
-              search
-                ? "Try another business name or order reference."
-                : "Orders matching this selection will appear here."
-            }
-          />
-        )}
-      </div>
+            </thead>
+            <tbody>
+              {matchedOrders.slice(0, limit).map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    <button
+                      className="business-cell"
+                      onClick={() => setSelected(o)}
+                    >
+                      <span
+                        className={`avatar avatar-${Number(o.id.slice(-1)) % 3}`}
+                      >
+                        {o.initials}
+                      </span>
+                      <span>
+                        <strong>{o.business}</strong>
+                        <small>
+                          {shortReference(o.reference)}{" "}
+                          <span className="dot-separator">·</span> {o.items}{" "}
+                          units
+                        </small>
+                      </span>
+                    </button>
+                  </td>
+                  <td className="amount">
+                    {money(total(o))}
+                    <small>MMK</small>
+                  </td>
+                  <td>
+                    <Badge status={o.status} />
+                    {o.workflow?.fulfilment?.current && (
+                      <small>
+                        Delivery {o.workflow.fulfilment.current.number} ·{" "}
+                        {o.workflow.fulfilment.current.state === "requested"
+                          ? "Awaiting branch acceptance"
+                          : o.workflow.fulfilment.deliveryStatus}
+                      </small>
+                    )}
+                  </td>
+                  <td className="date-column muted">
+                    {new Date(o.date + "T00:00:00Z").toLocaleDateString(
+                      "en-GB",
+                      {
+                        day: "numeric",
+                        month: "short",
+                        timeZone: "UTC",
+                      },
+                    )}
+                  </td>
+                  <td>
+                    <button
+                      className="icon-button"
+                      aria-label={`View ${shortReference(o.reference)}`}
+                      onClick={() => setSelected(o)}
+                    >
+                      <Icon icon={ChevronRight} size={17} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {matchedOrders.length === 0 && (
+            <Empty
+              icon={ClipboardList}
+              title="No orders here yet"
+              text={
+                search
+                  ? "Try another business name or order reference."
+                  : "Orders matching this selection will appear here."
+              }
+            />
+          )}
+        </div>
+      </>
     );
   const branchPanel = (
     <section className="panel branch-panel">
@@ -873,321 +824,209 @@ export function Workspace({
   );
 
   return (
-    <div className="app-shell">
-      <a href="#main" className="skip-link">
-        Skip to main content
-      </a>
-      {mobileNav && (
-        <button
-          className="nav-scrim"
-          aria-label="Close navigation"
-          onClick={() => setMobileNav(false)}
-        />
-      )}
-      <aside
-        ref={navRef}
-        inert={narrow && !mobileNav}
-        aria-label="Workspace navigation"
-        className={`sidebar ${mobileNav ? "is-open" : ""}`}
-      >
-        <button
-          className="icon-button sidebar-close"
-          aria-label="Close navigation"
-          onClick={() => setMobileNav(false)}
-        >
-          <X size={20} />
-        </button>
-        <Link
-          href={href("overview")}
-          className="brand"
-          aria-label="SupplyLink home"
-        >
-          <BrandLogo className="brand-logo" />
-        </Link>
-        <Link
-          className="workspace-switch"
-          href="/login"
-          aria-label="Choose a portal"
-        >
-          <span className="workspace-icon">
-            <Building2 size={19} />
-          </span>
-          <div>
-            <strong>
-              {role === "hq"
-                ? "Oceanpride Longyi"
-                : role === "sme"
-                  ? viewer.name
-                  : role === "branch"
-                    ? (data.branches[0]?.name ?? "Branch workspace")
-                    : "Yangon deliveries"}
-            </strong>
-            <small>{roleNames[role]}</small>
-          </div>
-          <ChevronDown size={15} />
-        </Link>
-        <div className="nav-caption">Workspace</div>
-        <nav aria-label="Main navigation">
-          {nav.map((n) => (
-            <Link
-              key={n.key}
-              href={href(n.key)}
-              className={`nav-item ${section === n.key ? "active" : ""}`}
-              aria-current={section === n.key ? "page" : undefined}
-              onClick={() => setMobileNav(false)}
-            >
-              <Icon icon={n.icon} />
-              <span>{n.label}</span>
-              {n.key === "orders" && summary.awaiting > 0 && (
-                <span className="nav-count">{summary.awaiting}</span>
-              )}
-            </Link>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="network-note">
-            <span className="leaf-icon">
-              <Icon icon={Leaf} size={21} />
-            </span>
-            <strong>Better, together.</strong>
-            <p>
-              One connected network.
-              <br />
-              More room to grow.
-            </p>
-            <button className="text-link" onClick={() => open("help")}>
-              Explore your workspace <ArrowRight size={14} />
-            </button>
-          </div>
-          <Link
-            className={`nav-item ${section === "settings" ? "active" : ""}`}
-            href={href("settings")}
-          >
-            <Icon icon={Settings} />
-            <span>Settings</span>
-          </Link>
-          <button className="nav-item" onClick={() => open("help")}>
-            <Icon icon={CircleHelp} />
-            <span>Help & resources</span>
-            <ArrowUpRight size={15} />
-          </button>
-          <button
-            className="profile"
-            onClick={() => router.push(href("settings"))}
-          >
-            <span className="avatar profile-avatar">
-              {viewer.name
-                .split(" ")
-                .map((n) => n[0])
-                .join("")}
-            </span>
-            <span>
-              <strong>{viewer.name}</strong>
-              <small>
-                {role === "hq" ? "Headquarters admin" : roleNames[role]}
-              </small>
-            </span>
-            <ChevronDown size={15} />
-          </button>
-        </div>
-      </aside>
-      <div className="workspace-main" inert={narrow && mobileNav}>
-        <header className="topbar">
-          <div className="topbar-context">
-            <button
-              className="icon-button mobile-menu"
-              aria-label="Open navigation"
-              onClick={() => setMobileNav(true)}
-            >
-              <Menu size={22} />
-            </button>
-            <span className="context-role">{roleNames[role]}</span>
-            <ChevronRight size={14} />
-            <strong>
-              {branchId
-                ? (data.branches.find((b) => b.id === branchId)?.name ??
-                  "Manage branch")
+    <WorkspaceNavigation
+      viewer={viewer}
+      demo={demo}
+      active={
+        historyView
+          ? "history"
+          : cartView
+            ? "cart"
+            : recordView
+              ? "record"
+              : section
+      }
+      branchName={
+        role === "branch"
+          ? data.branches.find((b) => b.id === viewer.branchId)?.name
+          : undefined
+      }
+      title={
+        branchId
+          ? (data.branches.find((b) => b.id === branchId)?.name ??
+            "Manage branch")
+          : historyView
+            ? "Delivery history"
+            : cartView
+              ? "Cart"
+              : recordView
+                ? "Stock movements"
                 : section === "overview"
-                  ? "Overview"
+                  ? role === "hq"
+                    ? "Dashboard"
+                    : "Overview"
                   : role === "branch" && section === "inventory"
                     ? "Branch stock"
-                    : sectionTitles[section]}
-            </strong>
-          </div>
-          <div className="topbar-tools">
-            {demo && (
-              <span className="demo-label">
-                <span />
-                Demo workspace
-              </span>
-            )}
-            <button
-              className="icon-button notification-button"
-              onClick={() => open("notifications")}
-              aria-label={`Notifications, ${notificationCount} action items`}
-            >
-              <Icon icon={Bell} size={20} />
-              {notificationCount > 0 && <i />}
-            </button>
-            <span className="topbar-divider" />
-            <button
-              className="avatar top-avatar"
-              onClick={() => router.push(href("settings"))}
-              aria-label="Account settings"
-            >
-              {viewer.name
-                .split(" ")
-                .map((n) => n[0])
-                .join("")}
-            </button>
-          </div>
-        </header>
-        <main
-          id="main"
-          className={`main-content${role === "sme" && section === "catalog" ? " catalog-page" : ""}`}
-        >
-          <DriverTrackingNotice viewer={viewer} />
-          <div className="page-heading">
-            <div>
-              {branchId ? (
-                <>
-                  <p className="greeting">
-                    <Link href="/branches">← Back to branches</Link>
-                  </p>
-                  <h1>
-                    {data.branches.find((b) => b.id === branchId)?.name ??
-                      "Manage branch"}
-                  </h1>
-                  <p className="subtitle">
-                    Branch stock, drivers and refill history in one place.
-                  </p>
-                </>
-              ) : section === "overview" ? (
-                <>
-                  <p className="greeting">
-                    Good morning, {viewer.name.split(" ")[0]}{" "}
-                    <span className="greeting-line" />
-                  </p>
-                  <h1>
-                    {role === "sme"
-                      ? "Let’s keep your shelves stocked."
-                      : role === "driver"
-                        ? "A good day to get moving."
-                        : "Your network, at a glance."}
-                  </h1>
-                  <p className="subtitle">
-                    {role === "hq"
-                      ? "A little clarity for everything moving in your business."
-                      : role === "sme"
-                        ? "Your Oceanpride Longyi orders and deliveries in one place."
-                        : role === "branch"
-                          ? "Keep retail moving and your wholesale reserve ready."
-                          : "Your assigned deliveries and the details you need."}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="greeting">Your workspace</p>
-                  <h1>
-                    {role === "sme" && section === "orders"
-                      ? "Your orders"
-                      : role === "branch" && section === "inventory"
-                        ? "Branch stock"
-                        : sectionTitles[section]}
-                  </h1>
-                  <p className="subtitle">
+                    : sectionTitles[section]
+      }
+      counts={{
+        orders:
+          role === "hq" ? summary.awaiting + summary.held : summary.active,
+        cart: Object.values(shop.basket).reduce((n, q) => n + q, 0),
+        "stock-movements": summary.pendingTransfers,
+        branches: refillRequestCount,
+      }}
+      notifications={notificationCount}
+      onHelp={() => open("help")}
+      onNotifications={() => open("notifications")}
+      onDispatch={() => setGrouping(true)}
+    >
+      <main
+        id="main"
+        className={`main-content${role === "sme" && section === "catalog" ? " catalog-page" : ""}`}
+      >
+        <DriverTrackingNotice viewer={viewer} />
+        <div className="page-heading">
+          <div>
+            {branchId ? (
+              <>
+                <p className="greeting">
+                  <Link href="/branches">← Back to branches</Link>
+                </p>
+                <h1>
+                  {data.branches.find((b) => b.id === branchId)?.name ??
+                    "Manage branch"}
+                </h1>
+                <p className="subtitle">
+                  Branch stock, drivers and refill history in one place.
+                </p>
+              </>
+            ) : section === "overview" ? (
+              <>
+                <h1>
+                  {
                     {
-                      (
-                        {
-                          orders:
-                            "From first order to final handover. Follow every step.",
-                          inventory:
-                            "The right stock, in the right place, at the right time.",
-                          branches: "Local branches. One connected business.",
-                          drivers:
-                            "View your drivers and manage their branch affiliations.",
-                          accounts:
-                            "Bring your business customers and delivery team on board.",
-                          reports:
-                            "Recorded sales, clear numbers. Shipping stays separate.",
-                          "stock-planning":
-                            "Branch backup reserves for HQ wholesale deliveries. Set targets, review alerts, and arrange refills.",
-                          "stock-movements":
-                            "Confirm incoming physical stock and review completed receipts.",
-                          catalog:
-                            "Browse the latest wholesale products and styles.",
-                          sales:
-                            "Every sale accounted for. Every pack in its place.",
-                          settings: "Your account and workspace preferences.",
-                          deliveries:
-                            "Assigned jobs, delivery details and handovers.",
-                          locations:
-                            "Find your headquarters and local branches.",
-                          help: "A guide to working together on SupplyLink.",
-                        } as Record<string, string>
-                      )[section]
-                    }
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="heading-actions">
-              {section === "overview" ? (
-                <>
-                  <span className="date-pill">
-                    <Icon icon={CalendarDays} size={16} />
-                    {new Date().toLocaleDateString("en-GB", {
-                      timeZone: "Asia/Yangon",
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </span>
-                  {role === "hq" && (
-                    <button
-                      className="button primary"
-                      onClick={() => open("account")}
-                    >
-                      <Plus size={17} />
-                      Create account
-                    </button>
-                  )}
-                  {role === "sme" && (
-                    <Link href={href("catalog")} className="button primary">
-                      <Plus size={17} />
-                      New order
-                    </Link>
-                  )}
-                  {role === "branch" && (
-                    <button
-                      className="button primary"
-                      onClick={() => open("sale")}
-                    >
-                      <Plus size={17} />
-                      Record a sale
-                    </button>
-                  )}
-                </>
-              ) : section === "drivers" && role === "hq" ? (
-                <button
-                  className="button primary"
-                  onClick={() => {
-                    setAccountRole("driver");
-                    open("account");
-                  }}
-                >
-                  <Plus size={17} />
-                  Create driver
-                </button>
-              ) : section === "accounts" ? (
-                <button
-                  className="button primary"
-                  onClick={() => open("account")}
-                >
-                  <Plus size={17} />
-                  Create account
-                </button>
-              ) : section === "orders" ? (
+                      hq: "Dashboard",
+                      sme: "My shop",
+                      driver: "My route",
+                      branch: "Branch overview",
+                    }[role]
+                  }
+                </h1>
+              </>
+            ) : (
+              <>
+                <h1>
+                  {historyView
+                    ? "Delivery history"
+                    : cartView
+                      ? "Checkout"
+                      : recordView
+                        ? "Stock movements"
+                        : section === "catalog" &&
+                            data.products.length > 0 &&
+                            data.products.every(
+                              (p) => p.category.toLowerCase() === "longyi",
+                            )
+                          ? "The Longyi Collection"
+                          : role === "sme" && section === "orders"
+                            ? "Your orders"
+                            : role === "branch" && section === "inventory"
+                              ? "Branch stock"
+                              : sectionTitles[section]}
+                </h1>
+                <p className="subtitle">
+                  {
+                    (
+                      {
+                        orders: "",
+                        inventory:
+                          "The right stock, in the right place, at the right time.",
+                        branches: "Local branches. One connected business.",
+                        drivers:
+                          "View your drivers and manage their branch affiliations.",
+                        accounts:
+                          "Bring your business customers and delivery team on board.",
+                        reports:
+                          "Recorded sales, clear numbers. Shipping stays separate.",
+                        "stock-planning":
+                          "Branch backup reserves for HQ wholesale deliveries. Set targets, review alerts, and arrange refills.",
+                        "stock-movements":
+                          "Confirm incoming physical stock and review completed receipts.",
+                        catalog: "",
+                        sales:
+                          "Every sale accounted for. Every pack in its place.",
+                        settings: "Your account and workspace preferences.",
+                        deliveries: historyView
+                          ? "Completed orders assigned to you."
+                          : "Assigned stops and delivery details.",
+                        locations: "Find your headquarters and local branches.",
+                        help: "A guide to working together on SupplyLink.",
+                      } as Record<string, string>
+                    )[section]
+                  }
+                </p>
+              </>
+            )}
+          </div>
+          <div className="heading-actions">
+            {section === "overview" ? (
+              <>
+                <span className="date-pill">
+                  <Icon icon={CalendarDays} size={16} />
+                  {new Date().toLocaleDateString("en-GB", {
+                    timeZone: "Asia/Yangon",
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
+                {role === "hq" && (
+                  <button
+                    className="button primary"
+                    onClick={() => open("account")}
+                  >
+                    <Plus size={17} />
+                    Create account
+                  </button>
+                )}
+                {role === "sme" && (
+                  <Link href={href("catalog")} className="button primary">
+                    <Plus size={17} />
+                    New order
+                  </Link>
+                )}
+                {role === "branch" && (
+                  <button
+                    className="button primary"
+                    onClick={() => open("sale")}
+                  >
+                    <Plus size={17} />
+                    Record a sale
+                  </button>
+                )}
+              </>
+            ) : section === "drivers" && role === "hq" ? (
+              <button
+                className="button primary"
+                onClick={() => {
+                  setAccountRole("driver");
+                  open("account");
+                }}
+              >
+                <Plus size={17} />
+                Create driver
+              </button>
+            ) : section === "accounts" ? (
+              <button
+                className="button primary"
+                onClick={() => open("account")}
+              >
+                <Plus size={17} />
+                Create account
+              </button>
+            ) : section === "orders" ? (
+              <>
+                {role === "hq" && (
+                  <button
+                    className="button primary"
+                    onClick={() => setGrouping(true)}
+                  >
+                    {" "}
+                    <Truck size={16} />
+                    Group deliveries
+                  </button>
+                )}{" "}
                 <button
                   className="button secondary"
                   disabled={
@@ -1200,1312 +1039,974 @@ export function Workspace({
                   <ArrowDownToLine size={16} />
                   Export orders
                 </button>
-              ) : section === "reports" ? (
-                <button
-                  className="button primary"
-                  disabled={
-                    loading || exporting || reportPending || !!loadError
-                  }
-                  onClick={exportReport}
-                >
-                  <ArrowDownToLine size={16} />
-                  Export report
-                </button>
-              ) : null}
-            </div>
-          </div>
-
-          {loadError && (
-            <div className="pagination-error" role="alert">
-              {loadError}
+              </>
+            ) : section === "reports" ? (
               <button
-                className="text-link"
-                onClick={() => void snapshot.refetch()}
+                className="button primary"
+                disabled={loading || exporting || reportPending || !!loadError}
+                onClick={exportReport}
               >
-                Retry loading
+                <ArrowDownToLine size={16} />
+                Export report
               </button>
-            </div>
-          )}
-          {loading && (
-            <p className="pagination-loading" role="status">
-              Updating records…
-            </p>
-          )}
-          {role === "driver" &&
-            (section === "overview" || section === "deliveries") && (
-              <DriverGroupPickup
-                viewer={viewer}
-                demo={demo}
-                from={section === "overview" ? "overview" : "deliveries"}
-                refresh={() => snapshot.refetch({ throwOnError: true })}
-              />
-            )}
-          {section === "overview" && (
-            <>
-              {role === "hq" && (
-                <section
-                  className={`hq-hold-priority ${summary.held ? "has-holds" : ""}`}
-                  aria-label="Orders requiring HQ attention"
-                >
-                  <div className="hq-hold-priority-heading">
-                    <span className="hold-priority-icon">
-                      <AlertTriangle size={26} />
-                    </span>
-                    <div>
-                      <h2>
-                        {summary.held
-                          ? `${summary.held} ${summary.held === 1 ? "order needs" : "orders need"} your attention`
-                          : "No orders on hold"}
-                      </h2>
-                      <p>
-                        {summary.held
-                          ? "Resolve delivery holds first to keep your shops supplied."
-                          : "Delivery holds will appear here as soon as they need your help."}
-                      </p>
-                    </div>
-                    {summary.held > 0 && (
-                      <button
-                        className="button hold-review-button"
-                        onClick={() => {
-                          setStatusFilter("On hold");
-                          document
-                            .getElementById("recent-orders")
-                            ?.scrollIntoView({ block: "start" });
-                        }}
-                      >
-                        Review held orders
-                        <ArrowRight size={17} />
-                      </button>
-                    )}
-                  </div>
-                  {held.length > 0 && (
-                    <div className="hq-hold-priority-list">
-                      {held.slice(0, 3).map((o) => (
-                        <button key={o.id} onClick={() => setSelected(o)}>
-                          <div>
-                            <strong>{o.business}</strong>
-                            <small>{o.reference}</small>
-                            <p>
-                              {o.workflow?.issue ??
-                                "Delivery paused. Review the order and arrange the next step."}
-                            </p>
-                          </div>
-                          <span>
-                            Resolve hold
-                            <ArrowRight size={16} />
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              )}
-              <section className="network-hero">
-                <div className="hero-copy">
-                  <span className="hero-kicker">
-                    <span />
-                    Your business, connected
-                  </span>
-                  <h2>
-                    {role === "sme" ? (
-                      <>
-                        Premium longyi.
-                        <br />
-                        Ready for your shelves.
-                      </>
-                    ) : role === "driver" ? (
-                      <>
-                        Every delivery.
-                        <br />A business moving forward.
-                      </>
-                    ) : (
-                      <>
-                        Every order. Every branch.
-                        <br />
-                        One connected view.
-                      </>
-                    )}
-                  </h2>
-                  <p>
-                    {role === "hq"
-                      ? "From your warehouse to their shelves, keep your whole network moving forward."
-                      : role === "branch"
-                        ? "Bring your sales, stock and backup fulfilment together."
-                        : role === "driver"
-                          ? "Keep the shops that depend on you in the loop."
-                          : "Oceanpride Longyi wholesale products from the supplier you trust, all in one place."}
-                  </p>
-                  <Link
-                    href={href(
-                      role === "hq"
-                        ? "orders"
-                        : role === "sme"
-                          ? "catalog"
-                          : role === "branch"
-                            ? "inventory"
-                            : "deliveries",
-                    )}
-                    className="hero-link"
-                  >
-                    {role === "sme"
-                      ? "Browse the catalog"
-                      : role === "branch"
-                        ? "Check your stock"
-                        : role === "driver"
-                          ? "View assigned deliveries"
-                          : "Manage your orders"}
-                    <ArrowRight size={16} />
-                  </Link>
-                </div>
-                <NetworkArt />
-                <div className="hero-bottom-label">
-                  <span />
-                  Made for local business
-                </div>
-              </section>
-              <div className="stats-grid">
-                {(role === "hq"
-                  ? [
-                      {
-                        label: "Merchandise sales",
-                        value: money(summary.wholesale + retail),
-                        unit: "MMK",
-                        note: "Retail + completed wholesale",
-                        icon: Wallet,
-                        detail: "Recorded history",
-                      },
-                      {
-                        label: "Wholesale orders",
-                        value: String(summary.orders),
-                        unit: "orders",
-                        note: `${summary.active} orders in progress`,
-                        icon: ClipboardList,
-                        detail: "All statuses",
-                      },
-                      {
-                        label: "Active branches",
-                        value: String(
-                          data.branches.filter((b) => b.active !== false)
-                            .length,
-                        ).padStart(2, "0"),
-                        unit: "branches",
-                        note: "Working together across Yangon",
-                        icon: Store,
-                        detail: "Your network",
-                      },
-                      {
-                        label: "Needs attention",
-                        value: String(summary.awaiting + summary.held).padStart(
-                          2,
-                          "0",
-                        ),
-                        unit: "items",
-                        note: `${summary.awaiting} payment review · ${summary.held} delivery hold`,
-                        icon: Clock3,
-                        detail: "Action required",
-                      },
-                    ]
-                  : role === "sme"
-                    ? [
-                        {
-                          label: "Your orders",
-                          value: String(summary.orders),
-                          unit: "orders",
-                          note: "All your wholesale orders",
-                          icon: ClipboardList,
-                          detail: "Order history",
-                        },
-                        {
-                          label: "In progress",
-                          value: String(summary.active),
-                          unit: "orders",
-                          note: "Follow the latest status",
-                          icon: Truck,
-                          detail: "Fulfilment",
-                        },
-                        {
-                          label: "Completed purchases",
-                          value: money(summary.wholesale),
-                          unit: "MMK",
-                          note: "Merchandise, excluding shipping",
-                          icon: ShoppingBag,
-                          detail: "Completed",
-                        },
-                        {
-                          label: "Product styles",
-                          value: String(
-                            new Set(data.products.map((p) => p.name)).size,
-                          ),
-                          unit: "model",
-                          note: "Oceanpride wholesale catalog",
-                          icon: Package,
-                          detail: "In the catalog",
-                        },
-                      ]
-                    : role === "branch"
-                      ? [
-                          {
-                            label: "Retail sales",
-                            value: money(retail),
-                            unit: "MMK",
-                            note: "Recorded merchandise sales",
-                            icon: Wallet,
-                            detail: "Recorded history",
-                          },
-                          {
-                            label: "Transactions",
-                            value: String(summary.retailCount),
-                            unit: "sales",
-                            note: "Posted retail transactions",
-                            icon: ShoppingBag,
-                            detail: "Sales history",
-                          },
-                          {
-                            label: "Available stock",
-                            value: String(
-                              data.products.reduce(
-                                (s, p) => s + p.stock - p.reserve,
-                                0,
-                              ),
-                            ),
-                            unit: "pieces",
-                            note: "Excludes protected reserves",
-                            icon: Package,
-                            detail: "Retail stock",
-                          },
-                          {
-                            label: "Low stock",
-                            value: String(
-                              data.products.filter(
-                                (p) => p.stock - p.reserve < 10,
-                              ).length,
-                            ),
-                            unit: "products",
-                            note: "Check your replenishment needs",
-                            icon: Clock3,
-                            detail: "Inventory",
-                          },
-                        ]
-                      : [
-                          {
-                            label: "Assigned deliveries",
-                            value: String(summary.orders),
-                            unit: "jobs",
-                            note: "Only jobs assigned to you",
-                            icon: Truck,
-                            detail: "Your route",
-                          },
-                          {
-                            label: "In transit",
-                            value: String(summary.shipping),
-                            unit: "jobs",
-                            note: "Dispatched deliveries",
-                            icon: Package,
-                            detail: "On the road",
-                          },
-                        ]
-                ).map((s) => (
-                  <section className="stat-card" key={s.label}>
-                    <div className="stat-top">
-                      <span>{s.label}</span>
-                      <Icon icon={s.icon} size={19} />
-                    </div>
-                    <div className="stat-value">
-                      {s.value}
-                      <small>{s.unit}</small>
-                    </div>
-                    <div className="stat-bottom">
-                      <span className="stat-indicator" />
-                      {s.note}
-                    </div>
-                  </section>
-                ))}
-              </div>
-              <div className="dashboard-columns">
-                <div className="dashboard-primary">
-                  {role === "branch" ? (
-                    <section className="panel">
-                      <div className="panel-heading">
-                        <h2>Recent retail sales</h2>
-                        <Link className="text-link" href={href("sales")}>
-                          View all <ArrowRight size={15} />
-                        </Link>
-                      </div>
-                      <SalesList sales={data.retailSales} />
-                    </section>
-                  ) : (
-                    <section className="panel" id="recent-orders">
-                      <div className="panel-heading">
-                        <div className="heading-inline">
-                          <h2>
-                            {role === "driver"
-                              ? "Assigned deliveries"
-                              : "Recent orders"}
-                          </h2>
-                          <span className="count-chip">{summary.orders}</span>
-                        </div>
-                        <Link
-                          href={href(
-                            role === "driver" ? "deliveries" : "orders",
-                          )}
-                          className="text-link"
-                        >
-                          View all orders <ArrowRight size={15} />
-                        </Link>
-                      </div>
-                      {role !== "driver" && (
-                        <div className="table-tabs">
-                          <button
-                            className={
-                              statusFilter === "All orders" ? "selected" : ""
-                            }
-                            onClick={() => setStatusFilter("All orders")}
-                          >
-                            All orders
-                          </button>
-                          <button
-                            className={
-                              statusFilter === "Awaiting verification"
-                                ? "selected"
-                                : ""
-                            }
-                            onClick={() =>
-                              setStatusFilter("Awaiting verification")
-                            }
-                          >
-                            Awaiting verification
-                            {summary.awaiting > 0 && (
-                              <span>{summary.awaiting}</span>
-                            )}
-                          </button>
-                          <button
-                            className={
-                              statusFilter === "On hold" ? "selected" : ""
-                            }
-                            onClick={() => setStatusFilter("On hold")}
-                          >
-                            On hold
-                            {summary.held > 0 && <span>{summary.held}</span>}
-                          </button>
-                          <button
-                            className={
-                              statusFilter === "Shipping" ? "selected" : ""
-                            }
-                            onClick={() => setStatusFilter("Shipping")}
-                          >
-                            Shipping
-                          </button>
-                        </div>
-                      )}
-                      {role === "driver" ? (
-                        <div className="driver-job-list">
-                          {data.orders.map((o) => (
-                            <button
-                              className="driver-job-row"
-                              key={o.id}
-                              onClick={() => setSelected(o)}
-                            >
-                              <span className="branch-icon">
-                                <Truck size={21} />
-                              </span>
-                              <span>
-                                <strong>{o.business}</strong>
-                                <small>
-                                  {o.location} · {o.items} units
-                                </small>
-                                {o.workflow?.fulfilment?.current && (
-                                  <small>
-                                    Phase {o.workflow.fulfilment.current.number}{" "}
-                                    · {o.workflow.fulfilment.deliveryStatus}
-                                  </small>
-                                )}
-                              </span>
-                              <Badge status={o.status} />
-                              <ChevronRight size={17} />
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        orderTable(5)
-                      )}
-                      <div className="table-footer">
-                        <span>
-                          Showing {Math.min(matchedOrders.length, 5)} of{" "}
-                          {data.pagination?.orders.total ??
-                            matchedOrders.length}{" "}
-                          orders
-                        </span>
-                        <span>
-                          {role === "driver"
-                            ? "Your assigned deliveries"
-                            : "Amounts include shipping"}
-                        </span>
-                      </div>
-                    </section>
-                  )}
-                  <section className="network-bottom">
-                    <span className="round-icon">
-                      <Icon icon={ShieldCheck} size={23} />
-                    </span>
-                    <div>
-                      <strong>A clear path from order to delivery.</strong>
-                      <p>
-                        Full payment verification. Protected stock. Confirmation
-                        from both sides.
-                      </p>
-                    </div>
-                    <Link
-                      href={href("help")}
-                      aria-label="Read the order workflow"
-                      className="icon-button"
-                      onClick={
-                        role === "hq" || role === "branch"
-                          ? (e) => {
-                              e.preventDefault();
-                              open("help");
-                            }
-                          : undefined
-                      }
-                    >
-                      <ArrowUpRight size={20} />
-                    </Link>
-                  </section>
-                </div>
-                <div className="dashboard-rail">
-                  {role === "hq" || role === "sme" ? (
-                    branchPanel
-                  ) : (
-                    <section className="panel">
-                      <div className="panel-heading">
-                        <h2>
-                          {role === "driver"
-                            ? "Before you set off"
-                            : "Protected wholesale reserve"}
-                        </h2>
-                      </div>
-                      <div className="info-pad">
-                        <Icon icon={ShieldCheck} size={28} />
-                        <p>
-                          {role === "driver"
-                            ? "Confirm pickup when you collect the parcel to begin delivery and live location sharing. Keep Supply Link open, then report handover at the destination."
-                            : "Retail availability excludes stock protected for wholesale backup deliveries. HQ approval and branch acceptance are required."}
-                        </p>
-                      </div>
-                    </section>
-                  )}
-                  <section className="panel attention-panel">
-                    <div className="panel-heading">
-                      <h2>Your action list</h2>
-                      <span className="count-chip">
-                        {summary.awaiting + summary.held}
-                      </span>
-                    </div>
-                    {awaiting.map((o) => (
-                      <button
-                        key={o.id}
-                        className="action-row"
-                        onClick={() => setSelected(o)}
-                      >
-                        <span className="action-icon amber">
-                          <CreditCard size={19} />
-                        </span>
-                        <span>
-                          <strong>
-                            {role === "hq"
-                              ? "Review full payment"
-                              : "Awaiting HQ payment review"}
-                          </strong>
-                          <small>{o.business}</small>
-                          <span className="action-link">
-                            {money(total(o))} MMK <ArrowRight size={13} />
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                    {held.map((o) => (
-                      <button
-                        key={o.id}
-                        className="action-row"
-                        onClick={() => setSelected(o)}
-                      >
-                        <span className="action-icon rose">
-                          <Truck size={19} />
-                        </span>
-                        <span>
-                          <strong>Resolve delivery hold</strong>
-                          <small>{o.reference}</small>
-                          <span className="action-link">
-                            Review order <ArrowRight size={13} />
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                    {summary.awaiting + summary.held > attention.length && (
-                      <Link
-                        className="text-link info-pad"
-                        href={href(
-                          role === "driver" || role === "branch"
-                            ? "deliveries"
-                            : "orders",
-                        )}
-                      >
-                        View remaining action items <ArrowRight size={15} />
-                      </Link>
-                    )}
-                    {summary.awaiting + summary.held === 0 && (
-                      <div className="caught-up">
-                        <CheckCheck size={27} />
-                        <strong>You’re all caught up.</strong>
-                        <p>We’ll put the next action here.</p>
-                      </div>
-                    )}
-                  </section>
-                </div>
-              </div>
-            </>
-          )}
+            ) : null}
+          </div>
+        </div>
 
-          {section === "orders" && (role === "hq" || role === "branch") && (
-            <DeliveryGroupPlanner viewer={viewer} />
-          )}
-          {section === "orders" && (
-            <section className="panel">
-              <div className="filter-bar">
-                <label className="search-field">
-                  <Search size={18} />
-                  <span className="sr-only">Search orders</span>
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search business or order reference…"
-                  />
-                </label>
-                <label className="select-field">
-                  <SlidersHorizontal size={16} />
-                  <span className="sr-only">Order status</span>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) =>
-                      setStatusFilter(
-                        e.target.value as NonNullable<WorkspaceQuery["status"]>,
-                      )
-                    }
-                  >
-                    {[
-                      "All orders",
-                      "Order remaining",
-                      "Draft",
-                      "Awaiting verification",
-                      "Confirmed",
-                      "Preparing",
-                      "Shipping",
-                      "On hold",
-                      "Complete",
-                      "Done",
-                      "Cancelled",
-                    ].map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {orderTable()}
-              {pageControls("orders", "Orders")}
-            </section>
-          )}
-
-          {section === "inventory" && role === "branch" && (
-            <BranchStock
-              data={data}
-              branchId={viewer.branchId}
-              search={search}
-              onSearch={setSearch}
-              refresh={() => void snapshot.refetch()}
-              refreshing={snapshot.isFetching}
-            />
-          )}
-          {section === "branches" &&
-            role === "hq" &&
-            (branchId ? (
-              <BranchDetail
-                key={branchId}
-                data={data}
-                viewer={viewer}
-                demo={demo}
-                branchId={branchId}
-                updated={applySnapshot}
-              />
-            ) : (
-              <BranchNetwork data={data} updated={applySnapshot} />
-            ))}
-          {section === "drivers" && role === "hq" && (
-            <DriverManagement data={data} updated={applySnapshot} />
-          )}
-          {section === "stock-planning" && role === "hq" && (
-            <StockPlanning
-              data={data}
-              initialBranchId={planningBranchId}
+        {loadError && (
+          <div className="pagination-error" role="alert">
+            {loadError}
+            <button
+              className="text-link"
+              onClick={() => void snapshot.refetch()}
+            >
+              Retry loading
+            </button>
+          </div>
+        )}
+        {loading && (
+          <p className="pagination-loading" role="status">
+            Updating records…
+          </p>
+        )}
+        {role === "driver" &&
+          !historyView &&
+          (section === "overview" || section === "deliveries") && (
+            <DriverGroupPickup
               viewer={viewer}
               demo={demo}
-              updated={async () => {
-                await snapshot.refetch();
-              }}
+              fallback={
+                section === "overview" ? (
+                  <DriverNext orders={data.orders} open={setSelected} />
+                ) : null
+              }
+              from={section === "overview" ? "overview" : "deliveries"}
+              refresh={() => snapshot.refetch({ throwOnError: true })}
             />
           )}
-          {section === "stock-movements" && role === "branch" && (
-            <BranchStockMovements
-              data={data}
-              viewer={viewer}
-              updated={applySnapshot}
-              refresh={() => snapshot.refetch()}
-              transferPagination={pageControls("transfers", "Transfers")}
-            />
-          )}
-          {(section === "catalog" ||
-            (section === "inventory" && role === "hq")) && (
-            <>
-              <div className="catalog-tools">
-                <label className="search-field">
-                  <Search size={18} />
-                  <span className="sr-only">Search products</span>
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search product or style…"
-                  />
-                </label>
-              </div>
-              <div className="supplier-catalog-note">
-                <ShieldCheck size={17} />
-                <strong>Oceanpride wholesale catalog</strong>
-                <span>Browse available products and styles</span>
-              </div>
-              {section === "catalog" && data.settings?.shipping == null && (
-                <div className="inline-note">
-                  HQ must configure shipping and receiving-account instructions
-                  before orders can be quoted.
-                </div>
-              )}
-              {role === "hq" && section === "inventory" && (
-                <WorkflowAdmin
-                  data={data}
-                  mode="inventory"
-                  updated={applySnapshot}
-                />
-              )}
-              {section === "inventory" ? (
-                <section className="panel">
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Product / style</th>
-                          <th>On hand</th>
-                          <th>Reserved</th>
-                          <th>Wholesale available</th>
-                          <th>Wholesale / unit</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {matchedProducts.map((p) => (
-                          <tr key={p.id}>
-                            <td>
-                              <strong>{p.name}</strong>
-                              <small>{p.pack}</small>
-                            </td>
-                            <td>
-                              {p.stock} {productUnit(p)}s
-                            </td>
-                            <td>
-                              {p.reserve} {productUnit(p)}s
-                            </td>
-                            <td>
-                              <Badge
-                                status={
-                                  p.stock - p.reserve < 10
-                                    ? "Low stock"
-                                    : "In stock"
-                                }
-                              />
-                              <small>
-                                {p.stock - p.reserve} {productUnit(p)}s
-                              </small>
-                            </td>
-                            <td className="amount">{money(p.price)} MMK</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              ) : (
-                <SmeCheckout
-                  data={data}
-                  viewer={viewer}
-                  search={search}
-                  query={effectiveQuery}
-                  updated={applySnapshot}
-                  viewOrder={setSelected}
-                  demo={demo}
-                />
-              )}
-              {!matchedProducts.length && section === "inventory" && (
-                <Empty
-                  icon={Package}
-                  title="No products found"
-                  text="Try another product name or style."
-                />
-              )}
-            </>
-          )}
-
-          {((section === "branches" && role !== "hq") ||
-            section === "locations") && (
-            <div className="branch-grid">
-              {data.branches
-                .filter((b) => b.active !== false)
-                .map((b) => (
-                  <section key={b.id} className="panel location-card">
-                    <div className="location-art">
-                      <Store size={48} strokeWidth={1.2} />
-                      <span>SupplyLink local</span>
+        {section === "overview" && (
+          <>
+            {role === "driver" ? null : (
+              <OverviewTasks
+                role={role}
+                data={data}
+                open={setSelected}
+                ordersHref={href(role === "branch" ? "deliveries" : "orders")}
+                transfersHref={href("stock-movements")}
+              />
+            )}
+            <OverviewStats role={role} data={data} summary={summary} />
+            <div className="dashboard-columns">
+              <div className="dashboard-primary">
+                {role === "branch" ? (
+                  <section className="panel">
+                    <div className="panel-heading">
+                      <h2>Recent retail sales</h2>
+                      <Link className="text-link" href={href("sales")}>
+                        View all <ArrowRight size={15} />
+                      </Link>
                     </div>
-                    <div className="location-content">
+                    <SalesList sales={data.retailSales} />
+                  </section>
+                ) : (
+                  <section className="panel" id="recent-orders">
+                    <div className="panel-heading">
                       <div className="heading-inline">
-                        <h2>{b.name}</h2>
-                        {demo && (
-                          <Badge
-                            status={b.lowStock ? "Low stock" : "Healthy"}
-                          />
-                        )}
+                        <h2>
+                          {role === "driver"
+                            ? "Assigned deliveries"
+                            : "Recent orders"}
+                        </h2>
+                        <span className="count-chip">{summary.orders}</span>
                       </div>
-                      <p>
-                        <MapPin size={16} />
-                        {b.pin ? (
-                          <LocationLink pin={b.pin} label="View location pin" />
-                        ) : (
-                          b.address
-                        )}
-                      </p>
-                      <p>
-                        <Users size={16} />
-                        Managed by {b.manager || "Branch team"}
-                      </p>
-                      {role === "hq" && (
-                        <div className="location-stats">
-                          <span>
-                            <small>Retail sales</small>
-                            <strong>
-                              {money(b.sales)} <em>MMK</em>
-                            </strong>
-                          </span>
-                          <span>
-                            <small>Stock on hand</small>
-                            <strong>
-                              {b.stock} <em>units</em>
-                            </strong>
-                          </span>
-                        </div>
-                      )}
+                      <Link
+                        href={href(role === "driver" ? "deliveries" : "orders")}
+                        className="text-link"
+                      >
+                        {role === "driver"
+                          ? "All deliveries"
+                          : "View all orders"}{" "}
+                        <ArrowRight size={15} />
+                      </Link>
+                    </div>
+                    {role !== "driver" && (
+                      <div className="table-tabs">
+                        <button
+                          className={
+                            statusFilter === "All orders" ? "selected" : ""
+                          }
+                          onClick={() => setStatusFilter("All orders")}
+                        >
+                          All orders
+                        </button>
+                        <button
+                          className={
+                            statusFilter === "Awaiting verification"
+                              ? "selected"
+                              : ""
+                          }
+                          onClick={() =>
+                            setStatusFilter("Awaiting verification")
+                          }
+                        >
+                          Payment review
+                          {summary.awaiting > 0 && (
+                            <span>{summary.awaiting}</span>
+                          )}
+                        </button>
+                        <button
+                          className={
+                            statusFilter === "On hold" ? "selected" : ""
+                          }
+                          onClick={() => setStatusFilter("On hold")}
+                        >
+                          On hold
+                          {summary.held > 0 && <span>{summary.held}</span>}
+                        </button>
+                        <button
+                          className={
+                            statusFilter === "Shipping" ? "selected" : ""
+                          }
+                          onClick={() => setStatusFilter("Shipping")}
+                        >
+                          Shipping
+                        </button>
+                      </div>
+                    )}
+                    {role === "driver" ? (
+                      <div className="driver-job-list">
+                        {data.orders.map((o) => (
+                          <button
+                            className="driver-job-row"
+                            key={o.id}
+                            onClick={() => setSelected(o)}
+                          >
+                            <span className="branch-icon">
+                              <Truck size={21} />
+                            </span>
+                            <span>
+                              <strong>{o.business}</strong>
+                              <small>
+                                {o.location} · {o.items} units
+                              </small>
+                              {o.workflow?.fulfilment?.current && (
+                                <small>
+                                  Delivery{" "}
+                                  {o.workflow.fulfilment.current.number} ·{" "}
+                                  {o.workflow.fulfilment.deliveryStatus}
+                                </small>
+                              )}
+                            </span>
+                            <Badge status={o.status} />
+                            <ChevronRight size={17} />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      orderTable(5)
+                    )}
+                    <div className="table-footer">
+                      <span>
+                        Showing {Math.min(matchedOrders.length, 5)} of{" "}
+                        {data.pagination?.orders.total ?? matchedOrders.length}{" "}
+                        orders
+                      </span>
+                      <span>
+                        {role === "driver"
+                          ? "Your assigned deliveries"
+                          : "Amounts include shipping"}
+                      </span>
                     </div>
                   </section>
-                ))}
+                )}
+              </div>
+              <div className="dashboard-rail">
+                {role === "hq" || role === "sme" ? (
+                  branchPanel
+                ) : (
+                  <section className="panel">
+                    <div className="panel-heading">
+                      <h2>
+                        {role === "driver"
+                          ? "Before you set off"
+                          : "Protected wholesale reserve"}
+                      </h2>
+                    </div>
+                    <div className="info-pad">
+                      <Icon icon={ShieldCheck} size={28} />
+                      <p>
+                        {role === "driver"
+                          ? "Confirm pickup when you collect the parcel to begin delivery and live location sharing. Keep Supply Link open, then confirm delivery at the destination."
+                          : "Retail availability excludes stock protected for wholesale backup deliveries. HQ approval and branch acceptance are required."}
+                      </p>
+                    </div>
+                  </section>
+                )}
+              </div>
             </div>
-          )}
+          </>
+        )}
 
-          {section === "accounts" && (
-            <section className="panel">
-              {demo && !viewer.authenticated && (
-                <div className="hq-signin-note">
-                  <span>
-                    Sign in to HQ before issuing SME or driver credentials.
-                  </span>
-                  <Link className="button primary" href="/hq/login">
-                    HQ sign in
-                  </Link>
+        {role === "hq" && grouping && (
+          <Modal
+            title="Group deliveries"
+            close={() => setGrouping(false)}
+            className="side-panel"
+          >
+            <DeliveryGroupPlanner viewer={viewer} />
+          </Modal>
+        )}
+        {section === "orders" && role === "branch" && (
+          <DeliveryGroupPlanner viewer={viewer} />
+        )}
+        {section === "orders" && (
+          <section className="panel">
+            <div className="filter-bar order-filters">
+              <label className="search-field">
+                <Search size={18} />
+                <span className="sr-only">Search orders</span>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search shop or order ID…"
+                />
+              </label>
+              <label className="select-field">
+                <SlidersHorizontal size={16} />
+                <span className="sr-only">Order status</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(
+                      e.target.value as NonNullable<WorkspaceQuery["status"]>,
+                    )
+                  }
+                >
+                  {[
+                    "All orders",
+                    "Order remaining",
+                    "Draft",
+                    "Awaiting verification",
+                    "Confirmed",
+                    "Preparing",
+                    "Shipping",
+                    "On hold",
+                    "Complete",
+                    "Done",
+                    "Cancelled",
+                  ].map((s) => (
+                    <option key={s} value={s}>
+                      {statusLabel(s)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {orderTable()}
+            {pageControls("orders", "Orders")}
+          </section>
+        )}
+
+        {section === "inventory" && role === "branch" && (
+          <BranchStock
+            data={data}
+            branchId={viewer.branchId}
+            search={search}
+            onSearch={setSearch}
+            refresh={() => void snapshot.refetch()}
+            refreshing={snapshot.isFetching}
+          />
+        )}
+        {section === "branches" &&
+          role === "hq" &&
+          (branchId ? (
+            <BranchDetail
+              key={branchId}
+              data={data}
+              viewer={viewer}
+              demo={demo}
+              branchId={branchId}
+              updated={applySnapshot}
+            />
+          ) : (
+            <BranchNetwork data={data} updated={applySnapshot} />
+          ))}
+        {section === "drivers" && role === "hq" && (
+          <DriverManagement data={data} updated={applySnapshot} />
+        )}
+        {section === "stock-planning" && role === "hq" && (
+          <StockPlanning
+            data={data}
+            initialBranchId={planningBranchId}
+            viewer={viewer}
+            demo={demo}
+            updated={async () => {
+              await snapshot.refetch();
+            }}
+          />
+        )}
+        {section === "stock-movements" && role === "branch" && (
+          <BranchStockMovements
+            activeTab={recordView ? "record" : "manage"}
+            changeTab={(tab) => switchView(tab === "record" ? "record" : "")}
+            data={data}
+            viewer={viewer}
+            updated={applySnapshot}
+            refresh={() => snapshot.refetch()}
+            transferPagination={pageControls("transfers", "Transfers")}
+          />
+        )}
+        {(section === "catalog" ||
+          (section === "inventory" && role === "hq")) && (
+          <>
+            <div className="catalog-tools">
+              <label className="search-field">
+                <Search size={18} />
+                <span className="sr-only">Search products</span>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  type="search"
+                  placeholder={
+                    section === "catalog"
+                      ? "Search style, color or SKU…"
+                      : "Search product or style…"
+                  }
+                />
+              </label>
+            </div>
+            {section === "catalog" && data.settings?.shipping == null && (
+              <div className="inline-note">
+                HQ must configure shipping and receiving-account instructions
+                before orders can be quoted.
+              </div>
+            )}
+            {role === "hq" && section === "inventory" && (
+              <WorkflowAdmin
+                data={data}
+                mode="inventory"
+                updated={applySnapshot}
+              />
+            )}
+            {section === "inventory" ? (
+              <section className="panel">
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Product / style</th>
+                        <th>On hand</th>
+                        <th>Reserved</th>
+                        <th>Wholesale available</th>
+                        <th>Wholesale / unit</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {matchedProducts.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <strong>{p.name}</strong>
+                            <small>{p.pack}</small>
+                          </td>
+                          <td>
+                            {p.stock} {productUnit(p)}s
+                          </td>
+                          <td>
+                            {p.reserve} {productUnit(p)}s
+                          </td>
+                          <td>
+                            <Badge
+                              status={
+                                p.stock - p.reserve < 10
+                                  ? "Low stock"
+                                  : "In stock"
+                              }
+                            />
+                            <small>
+                              {p.stock - p.reserve} {productUnit(p)}s
+                            </small>
+                          </td>
+                          <td className="amount">{money(p.price)} MMK</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-              <div className="filter-bar">
-                <label className="search-field">
-                  <Search size={18} />
-                  <span className="sr-only">Search accounts</span>
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search name or account ID…"
-                  />
-                </label>
-                <span className="muted">{data.accounts.length} accounts</span>
+              </section>
+            ) : (
+              <SmeCheckout
+                key={cartView ? "cart" : "items"}
+                shopBasket={shop}
+                startInCart={cartView}
+                changeView={(cart) => switchView(cart ? "cart" : "")}
+                data={data}
+                viewer={viewer}
+                search={search}
+                query={effectiveQuery}
+                updated={applySnapshot}
+                viewOrder={setSelected}
+                demo={demo}
+              />
+            )}
+            {!matchedProducts.length && section === "inventory" && (
+              <Empty
+                icon={Package}
+                title="No products found"
+                text="Try another product name or style."
+              />
+            )}
+          </>
+        )}
+
+        {((section === "branches" && role !== "hq") ||
+          section === "locations") && (
+          <div className="branch-grid">
+            {data.branches
+              .filter((b) => b.active !== false)
+              .map((b) => (
+                <section key={b.id} className="panel location-card">
+                  <div className="location-art">
+                    <Store size={48} strokeWidth={1.2} />
+                    <span>SupplyLink local</span>
+                  </div>
+                  <div className="location-content">
+                    <div className="heading-inline">
+                      <h2>{b.name}</h2>
+                      {demo && (
+                        <Badge status={b.lowStock ? "Low stock" : "Healthy"} />
+                      )}
+                    </div>
+                    <p>
+                      <MapPin size={16} />
+                      {b.pin ? (
+                        <LocationLink pin={b.pin} label="View location pin" />
+                      ) : (
+                        b.address
+                      )}
+                    </p>
+                    <p>
+                      <Users size={16} />
+                      Managed by {b.manager || "Branch team"}
+                    </p>
+                    {role === "hq" && (
+                      <div className="location-stats">
+                        <span>
+                          <small>Retail sales</small>
+                          <strong>
+                            {money(b.sales)} <em>MMK</em>
+                          </strong>
+                        </span>
+                        <span>
+                          <small>Stock on hand</small>
+                          <strong>
+                            {b.stock} <em>units</em>
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              ))}
+          </div>
+        )}
+
+        {section === "accounts" && (
+          <section className="panel">
+            {demo && !viewer.authenticated && (
+              <div className="hq-signin-note">
+                <span>
+                  Sign in to HQ before issuing SME or driver credentials.
+                </span>
+                <Link className="button primary" href="/hq/login">
+                  HQ sign in
+                </Link>
+              </div>
+            )}
+            <div className="filter-bar">
+              <label className="search-field">
+                <Search size={18} />
+                <span className="sr-only">Search accounts</span>
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name or account ID…"
+                />
+              </label>
+              <span className="muted">{data.accounts.length} accounts</span>
+            </div>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Account ID</th>
+                    <th>Role</th>
+                    <th>Location / affiliation</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.accounts
+                    .filter((a) =>
+                      `${a.name} ${a.username}`
+                        .toLowerCase()
+                        .includes(search.toLowerCase()),
+                    )
+                    .map((a) => (
+                      <tr key={a.id}>
+                        <td>
+                          <span className="business-cell">
+                            <span className="avatar">
+                              {a.name
+                                .split(" ")
+                                .slice(0, 2)
+                                .map((s) => s[0])
+                                .join("")}
+                            </span>
+                            <strong>{a.name}</strong>
+                          </span>
+                        </td>
+                        <td>
+                          <code className="account-id">{a.username}</code>
+                        </td>
+                        <td>
+                          {a.role === "sme"
+                            ? "SME"
+                            : a.role === "hq"
+                              ? "Headquarters"
+                              : a.role === "driver"
+                                ? "Driver"
+                                : "Branch staff"}
+                        </td>
+                        <td>
+                          {a.role === "sme" && a.pin
+                            ? "Map location"
+                            : a.affiliation}
+                          {a.pin && (
+                            <LocationLink
+                              pin={a.pin}
+                              label="View location pin"
+                            />
+                          )}
+                        </td>
+                        <td>
+                          <Badge status={a.status} />
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="inline-note">
+              <ShieldCheck size={18} />
+              Only headquarters can create SME and driver accounts. New live
+              accounts change their temporary password before entering a portal.
+            </div>
+          </section>
+        )}
+
+        {section === "reports" && (
+          <>
+            <section className="panel report-filters" aria-busy={loading}>
+              <label>
+                From
+                <input
+                  type="date"
+                  value={reportFrom}
+                  onChange={(e) => setReportFrom(e.target.value)}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  value={reportTo}
+                  min={reportFrom}
+                  onChange={(e) => setReportTo(e.target.value)}
+                />
+              </label>
+              <label>
+                Sales channel
+                <select
+                  value={reportChannel}
+                  onChange={(e) =>
+                    setReportChannel(
+                      e.target.value as NonNullable<
+                        WorkspaceQuery["reportChannel"]
+                      >,
+                    )
+                  }
+                >
+                  {(role === "branch"
+                    ? ["Retail"]
+                    : ["All channels", "Wholesale", "Retail"]
+                  ).map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="icon-button report-refresh"
+                aria-label="Refresh report"
+                title="Refresh report"
+                disabled={loading || reportPending}
+                onClick={refreshReport}
+              >
+                <RefreshCw size={20} aria-hidden="true" />
+              </button>
+            </section>
+            <div className="stats-grid report-stats">
+              {[
+                {
+                  label: "Net merchandise sales",
+                  value: reportWholesale + reportRetail,
+                },
+                { label: "Wholesale · Done orders", value: reportWholesale },
+                { label: "Retail · posted sales", value: reportRetail },
+              ].map((s) => (
+                <section className="stat-card money-stat" key={s.label}>
+                  <div className="stat-top">
+                    {s.label}
+                    <Wallet size={18} />
+                  </div>
+                  <div className="stat-value">
+                    {money(s.value)}
+                    <small>MMK</small>
+                  </div>
+                  <span className="muted">Excludes shipping and payments</span>
+                </section>
+              ))}
+            </div>
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Where your sales come from</h2>
+                <span className="muted">Selected period</span>
+              </div>
+              <div className="sales-comparison">
+                {[
+                  { name: "Wholesale", value: reportWholesale },
+                  { name: "Retail", value: reportRetail },
+                ].map((s, i) => (
+                  <div className="bar-row" key={s.name}>
+                    <strong>{s.name}</strong>
+                    <div className="bar-track">
+                      <div
+                        className={i ? "retail-bar" : "wholesale-bar"}
+                        style={{
+                          width: `${reportWholesale + reportRetail ? (s.value / (reportWholesale + reportRetail)) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <span>{money(s.value)} MMK</span>
+                  </div>
+                ))}
+              </div>
+              <div className="inline-note">
+                <ShieldCheck size={18} />
+                Wholesale is counted once at Done. Payments and branch backup
+                dispatches do not add a second sale.
+              </div>
+            </section>
+            <section className="panel report-detail">
+              <div className="panel-heading">
+                <h2>Underlying sale records</h2>
+                <span className="muted">
+                  {data.report?.cutoff
+                    ? `As of ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Yangon", dateStyle: "medium", timeStyle: "short" }).format(new Date(data.report.cutoff))} · Yangon`
+                    : "Same records as the export"}
+                </span>
               </div>
               <div className="table-scroll">
                 <table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Account ID</th>
-                      <th>Role</th>
-                      <th>Location / affiliation</th>
-                      <th>Status</th>
+                      <th>Reference</th>
+                      <th>Channel</th>
+                      <th>Date</th>
+                      <th>Net merchandise</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.accounts
-                      .filter((a) =>
-                        `${a.name} ${a.username}`
-                          .toLowerCase()
-                          .includes(search.toLowerCase()),
-                      )
-                      .map((a) => (
-                        <tr key={a.id}>
-                          <td>
-                            <span className="business-cell">
-                              <span className="avatar">
-                                {a.name
-                                  .split(" ")
-                                  .slice(0, 2)
-                                  .map((s) => s[0])
-                                  .join("")}
-                              </span>
-                              <strong>{a.name}</strong>
-                            </span>
-                          </td>
-                          <td>
-                            <code className="account-id">{a.username}</code>
-                          </td>
-                          <td>
-                            {a.role === "sme"
-                              ? "SME"
-                              : a.role === "hq"
-                                ? "Headquarters"
-                                : a.role === "driver"
-                                  ? "Driver"
-                                  : "Branch staff"}
-                          </td>
-                          <td>
-                            {a.role === "sme" && a.pin
-                              ? "Map location"
-                              : a.affiliation}
-                            {a.pin && (
-                              <LocationLink
-                                pin={a.pin}
-                                label="View location pin"
-                              />
-                            )}
-                          </td>
-                          <td>
-                            <Badge status={a.status} />
-                          </td>
-                        </tr>
-                      ))}
+                    {reportEvents.map((e) => (
+                      <tr key={e.id}>
+                        <td>
+                          {e.orderId ? (
+                            <button
+                              className="text-link"
+                              onClick={() => void openOrder(e.orderId!)}
+                            >
+                              {shortReference(e.reference)}
+                            </button>
+                          ) : (
+                            e.reference
+                          )}
+                        </td>
+                        <td>{e.channel}</td>
+                        <td>{e.date}</td>
+                        <td>{money(e.amount)} MMK</td>
+                      </tr>
+                    ))}
                   </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={3}>Total</td>
+                      <td>{money(reportWholesale + reportRetail)} MMK</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
-              <div className="inline-note">
-                <ShieldCheck size={18} />
-                Only headquarters can create SME and driver accounts. New live
-                accounts change their temporary password before entering a
-                portal.
-              </div>
-            </section>
-          )}
-
-          {section === "reports" && (
-            <>
-              <section className="panel report-filters" aria-busy={loading}>
-                <label>
-                  From
-                  <input
-                    type="date"
-                    value={reportFrom}
-                    onChange={(e) => setReportFrom(e.target.value)}
-                  />
-                </label>
-                <label>
-                  To
-                  <input
-                    type="date"
-                    value={reportTo}
-                    min={reportFrom}
-                    onChange={(e) => setReportTo(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Sales channel
-                  <select
-                    value={reportChannel}
-                    onChange={(e) =>
-                      setReportChannel(
-                        e.target.value as NonNullable<
-                          WorkspaceQuery["reportChannel"]
-                        >,
-                      )
-                    }
-                  >
-                    {(role === "branch"
-                      ? ["Retail"]
-                      : ["All channels", "Wholesale", "Retail"]
-                    ).map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  className="icon-button report-refresh"
-                  aria-label="Refresh report"
-                  title="Refresh report"
-                  disabled={loading || reportPending}
-                  onClick={refreshReport}
-                >
-                  <RefreshCw size={20} aria-hidden="true" />
-                </button>
-              </section>
-              <div className="stats-grid report-stats">
-                {[
-                  {
-                    label: "Net merchandise sales",
-                    value: reportWholesale + reportRetail,
-                  },
-                  { label: "Wholesale · Done orders", value: reportWholesale },
-                  { label: "Retail · posted sales", value: reportRetail },
-                ].map((s) => (
-                  <section className="stat-card" key={s.label}>
-                    <div className="stat-top">
-                      {s.label}
-                      <Wallet size={18} />
-                    </div>
-                    <div className="stat-value">
-                      {money(s.value)}
-                      <small>MMK</small>
-                    </div>
-                    <span className="muted">
-                      Excludes shipping and payments
-                    </span>
-                  </section>
-                ))}
-              </div>
-              <section className="panel">
-                <div className="panel-heading">
-                  <h2>Where your sales come from</h2>
-                  <span className="muted">Selected period</span>
-                </div>
-                <div className="sales-comparison">
-                  {[
-                    { name: "Wholesale", value: reportWholesale },
-                    { name: "Retail", value: reportRetail },
-                  ].map((s, i) => (
-                    <div className="bar-row" key={s.name}>
-                      <strong>{s.name}</strong>
-                      <div className="bar-track">
-                        <div
-                          className={i ? "retail-bar" : "wholesale-bar"}
-                          style={{
-                            width: `${reportWholesale + reportRetail ? (s.value / (reportWholesale + reportRetail)) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <span>{money(s.value)} MMK</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="inline-note">
-                  <ShieldCheck size={18} />
-                  Wholesale is counted once at Done. Payments and branch backup
-                  dispatches do not add a second sale.
-                </div>
-              </section>
-              <section className="panel report-detail">
-                <div className="panel-heading">
-                  <h2>Underlying sale records</h2>
-                  <span className="muted">
-                    {data.report?.cutoff
-                      ? `As of ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Yangon", dateStyle: "medium", timeStyle: "short" }).format(new Date(data.report.cutoff))} · Yangon`
-                      : "Same records as the export"}
-                  </span>
-                </div>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Reference</th>
-                        <th>Channel</th>
-                        <th>Date</th>
-                        <th>Net merchandise</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportEvents.map((e) => (
-                        <tr key={e.id}>
-                          <td>
-                            {e.orderId ? (
-                              <button
-                                className="text-link"
-                                onClick={() => void openOrder(e.orderId!)}
-                              >
-                                {e.reference}
-                              </button>
-                            ) : (
-                              e.reference
-                            )}
-                          </td>
-                          <td>{e.channel}</td>
-                          <td>{e.date}</td>
-                          <td>{money(e.amount)} MMK</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td colSpan={3}>Total</td>
-                        <td>{money(reportWholesale + reportRetail)} MMK</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-                {pageControls("report", "Sales records")}
-                {(data.pagination?.report.total ?? 0) === 0 && (
-                  <Empty
-                    icon={Wallet}
-                    title="No sales in this period"
-                    text="Select another date range to see recorded merchandise sales."
-                  />
-                )}
-              </section>
-              <TakeoverReport viewer={viewer} openOrder={openOrder} />
-            </>
-          )}
-
-          {section === "sales" && (
-            <section className="panel">
-              <div className="panel-heading">
-                <h2>Posted retail sales</h2>
-                <button className="button primary" onClick={() => open("sale")}>
-                  <Plus size={16} />
-                  Record a sale
-                </button>
-              </div>
-              <SalesList sales={data.retailSales} />
-              {pageControls("retail", "Sales")}
-              <div className="inline-note">
-                Protected wholesale reserves are excluded from retail
-                availability.
-              </div>
-            </section>
-          )}
-          {section === "deliveries" && (
-            <div className="delivery-grid">
-              {data.orders.map((o) => {
-                const currentPhase = o.workflow?.fulfilment?.current;
-                const branchPhaseRequest =
-                  role === "branch"
-                    ? o.workflow?.handoffs?.find(
-                        (handoff) =>
-                          handoff.branchId === viewer.branchId &&
-                          handoff.status === "pending" &&
-                          handoff.resolution === "phased_delivery",
-                      )
-                    : undefined;
-                const branchPhaseNeedsDriver =
-                  role === "branch" &&
-                  !!currentPhase &&
-                  currentPhase.sourceBranchId === viewer.branchId &&
-                  currentPhase.state === "reserved" &&
-                  !o.workflow?.driverId;
-                return (
-                  <section className="panel delivery-card" key={o.id}>
-                    <div className="heading-inline">
-                      <span className="branch-icon">
-                        <Truck size={24} />
-                      </span>
-                      <Badge
-                        status={
-                          branchPhaseRequest
-                            ? "Branch phase · action required"
-                            : branchPhaseNeedsDriver
-                              ? "Assign branch driver"
-                              : o.status
-                        }
-                      />
-                    </div>
-                    <h2>{o.business}</h2>
-                    {branchPhaseRequest && (
-                      <div className="inline-note">
-                        Phase {currentPhase?.number ?? 1} ·{" "}
-                        {currentPhase?.pairs ?? 0} pairs · Accept to reserve,
-                        then assign a driver.
-                      </div>
-                    )}
-                    {branchPhaseNeedsDriver && (
-                      <div className="inline-note">
-                        Phase {currentPhase.number} · {currentPhase.pairs} pairs
-                        reserved · Assign a driver.
-                      </div>
-                    )}
-                    {o.workflow?.fulfilment?.current && (
-                      <p className="muted">
-                        Phase {o.workflow.fulfilment.current.number} ·{" "}
-                        {o.workflow.fulfilment.deliveryStatus}
-                      </p>
-                    )}
-                    <p className="muted">
-                      {o.reference} · {o.items} units
-                    </p>
-                    <div className="delivery-stops">
-                      <div>
-                        <span className="stop-dot" />
-                        <span>
-                          <small>Collect from</small>
-                          <strong>{o.source}</strong>
-                        </span>
-                      </div>
-                      <div>
-                        <MapPin size={18} />
-                        <span>
-                          <small>Deliver to</small>
-                          <strong>{o.location}</strong>
-                        </span>
-                      </div>
-                    </div>
-                    {role === "driver" && (
-                      <p className="inline-note">
-                        {o.workflow?.pickedUpAt
-                          ? "Pickup confirmed. Open delivery details, then Open delivery view to follow the route or resume location sharing."
-                          : "Open delivery details and confirm pickup after collecting the parcel."}
-                      </p>
-                    )}
-                    <button
-                      className="button secondary full-width"
-                      onClick={() => setSelected(o)}
-                    >
-                      {branchPhaseRequest
-                        ? "Review & accept branch request"
-                        : branchPhaseNeedsDriver
-                          ? "Assign branch driver"
-                          : "View delivery details"}
-                      <ArrowRight size={15} />
-                    </button>
-                  </section>
-                );
-              })}
-              {pageControls("orders", "Deliveries")}
-              {!data.orders.length && (
+              {pageControls("report", "Sales records")}
+              {(data.pagination?.report.total ?? 0) === 0 && (
                 <Empty
-                  icon={Truck}
-                  title="No assigned deliveries"
-                  text={
-                    demo
-                      ? "Your next assigned delivery will appear here."
-                      : "HQ assigns deliveries here after payment and stock confirmation."
-                  }
+                  icon={Wallet}
+                  title="No sales in this period"
+                  text="Select another date range to see recorded merchandise sales."
                 />
               )}
+            </section>
+            <TakeoverReport viewer={viewer} openOrder={openOrder} />
+          </>
+        )}
+
+        {section === "sales" && (
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Posted retail sales</h2>
+              <button className="button primary" onClick={() => open("sale")}>
+                <Plus size={16} />
+                Record a sale
+              </button>
             </div>
-          )}
-          {section === "help" && <Guide />}
-          {section === "settings" && (
-            <div className="settings-grid">
-              {role === "sme" && (
-                <SmeLocationSettings
-                  profile={data.profile}
-                  query={query}
-                  updated={applySnapshot}
-                />
-              )}
-              {role === "hq" && (
-                <WorkflowAdmin
-                  data={data}
-                  mode="settings"
-                  updated={applySnapshot}
-                />
-              )}
-              <section className="panel">
-                <div className="panel-heading">
-                  <h2>Your account</h2>
-                  <ShieldCheck size={20} />
-                </div>
-                <dl className="detail-list">
-                  <div>
-                    <dt>Name</dt>
-                    <dd>{viewer.name}</dd>
+            <SalesList sales={data.retailSales} />
+            {pageControls("retail", "Sales")}
+            <div className="inline-note">
+              Protected wholesale reserves are excluded from retail
+              availability.
+            </div>
+          </section>
+        )}
+        {section === "deliveries" && (
+          <div className="delivery-grid">
+            {data.orders.map((o) => {
+              const currentPhase = o.workflow?.fulfilment?.current;
+              const branchPhaseRequest =
+                role === "branch"
+                  ? o.workflow?.handoffs?.find(
+                      (handoff) =>
+                        handoff.branchId === viewer.branchId &&
+                        handoff.status === "pending" &&
+                        handoff.resolution === "phased_delivery",
+                    )
+                  : undefined;
+              const branchPhaseNeedsDriver =
+                role === "branch" &&
+                !!currentPhase &&
+                currentPhase.sourceBranchId === viewer.branchId &&
+                currentPhase.state === "reserved" &&
+                !o.workflow?.driverId;
+              return (
+                <section className="panel delivery-card" key={o.id}>
+                  <div className="heading-inline">
+                    <span className="branch-icon">
+                      <Truck size={24} />
+                    </span>
+                    <Badge
+                      status={
+                        branchPhaseRequest
+                          ? "Branch delivery · action required"
+                          : branchPhaseNeedsDriver
+                            ? "Assign branch driver"
+                            : o.status
+                      }
+                    />
                   </div>
-                  <div>
-                    <dt>Portal</dt>
-                    <dd>{roleNames[role]}</dd>
-                  </div>
-                  <div>
-                    <dt>Business timezone</dt>
-                    <dd>Asia/Yangon</dd>
-                  </div>
-                  <div>
-                    <dt>Currency</dt>
-                    <dd>Myanmar kyat (MMK)</dd>
-                  </div>
-                  <div>
-                    <dt>Connection</dt>
-                    <dd>
-                      <Badge status={demo ? "Demo mode" : "Connected"} />
-                    </dd>
-                  </div>
-                </dl>
-                {(viewer.authenticated || !demo) && (
-                  <form
-                    action={signOut}
-                    onSubmit={() => queryClient.clear()}
-                    className="info-pad"
-                  >
-                    <button className="button secondary">
-                      <LogOut size={16} />
-                      Sign out
-                    </button>
-                  </form>
-                )}
-              </section>
-              <section className="panel">
-                <div className="panel-heading">
-                  <h2>{demo ? "Portal sign-in pages" : "Workspace access"}</h2>
-                </div>
-                <div className="info-pad">
-                  {demo ? (
-                    <>
-                      <p>
-                        Each portal uses its own sign-in page. Accounts and
-                        roles are issued by HQ; signing in determines your
-                        workspace.
-                      </p>
-                      <div className="portal-access-links">
-                        <Link href="/sme/login">SME sign in</Link>
-                        <Link href="/driver/login">Driver sign in</Link>
-                        <Link href="/hq/login">HQ sign in</Link>
-                      </div>
-                      <p className="muted">
-                        Orders and stock persist in the local demo database.
-                        Demo login credentials reset when this server restarts.
-                      </p>
-                    </>
-                  ) : (
-                    <p>
-                      Your portal is assigned by headquarters. Contact HQ to
-                      update your role, affiliation or account access.
+                  <h2>{o.business}</h2>
+                  {branchPhaseRequest && (
+                    <div className="inline-note">
+                      Delivery {currentPhase?.number ?? 1} ·{" "}
+                      {currentPhase?.pairs ?? 0} pairs · Accept to reserve, then
+                      assign a driver.
+                    </div>
+                  )}
+                  {branchPhaseNeedsDriver && (
+                    <div className="inline-note">
+                      Delivery {currentPhase.number} · {currentPhase.pairs}{" "}
+                      pairs reserved · Assign a driver.
+                    </div>
+                  )}
+                  {o.workflow?.fulfilment?.current && (
+                    <p className="muted">
+                      Delivery {o.workflow.fulfilment.current.number} ·{" "}
+                      {o.workflow.fulfilment.deliveryStatus}
                     </p>
                   )}
+                  <p className="muted">
+                    {shortReference(o.reference)} · {o.items} units
+                  </p>
+                  <div className="delivery-stops">
+                    <div>
+                      <span className="stop-dot" />
+                      <span>
+                        <small>Collect from</small>
+                        <strong>{o.source}</strong>
+                      </span>
+                    </div>
+                    <div>
+                      <MapPin size={18} />
+                      <span>
+                        <small>Deliver to</small>
+                        <strong>{o.location}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  {role === "driver" && !historyView && o.status !== "Done" && (
+                    <p className="inline-note">
+                      {o.workflow?.pickedUpAt
+                        ? "Pickup confirmed. Open delivery details, then Open delivery view to follow the route or resume location sharing."
+                        : "Open delivery details and confirm pickup after collecting the parcel."}
+                    </p>
+                  )}
+                  <button
+                    className="button secondary full-width"
+                    onClick={() => setSelected(o)}
+                  >
+                    {branchPhaseRequest
+                      ? "Review & accept branch request"
+                      : branchPhaseNeedsDriver
+                        ? "Assign branch driver"
+                        : "View delivery details"}
+                    <ArrowRight size={15} />
+                  </button>
+                </section>
+              );
+            })}
+            {data.orders.length > 0 && pageControls("orders", "Deliveries")}
+            {!data.orders.length && (
+              <Empty
+                icon={Truck}
+                title={
+                  historyView
+                    ? "No completed deliveries"
+                    : "No assigned deliveries"
+                }
+                text={
+                  historyView
+                    ? "Your completed orders will appear here when available."
+                    : demo
+                      ? "Your next assigned delivery will appear here."
+                      : "HQ assigns deliveries here after payment and stock confirmation."
+                }
+              />
+            )}
+          </div>
+        )}
+        {section === "help" && <Guide />}
+        {section === "settings" && (
+          <div className="settings-grid">
+            {role === "sme" && (
+              <SmeLocationSettings
+                profile={data.profile}
+                query={query}
+                updated={applySnapshot}
+              />
+            )}
+            {role === "hq" && (
+              <WorkflowAdmin
+                data={data}
+                mode="settings"
+                updated={applySnapshot}
+              />
+            )}
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Your account</h2>
+                <ShieldCheck size={20} />
+              </div>
+              <dl className="detail-list">
+                <div>
+                  <dt>Name</dt>
+                  <dd>{viewer.name}</dd>
                 </div>
-              </section>
-            </div>
-          )}
-          <footer className="workspace-footer">
-            <span>
-              <span className="footer-logo">
-                <Boxes size={14} />
-              </span>
-              Oceanpride Longyi. Stronger connections.
+                <div>
+                  <dt>Portal</dt>
+                  <dd>{roleNames[role]}</dd>
+                </div>
+                <div>
+                  <dt>Business timezone</dt>
+                  <dd>Asia/Yangon</dd>
+                </div>
+                <div>
+                  <dt>Currency</dt>
+                  <dd>Myanmar kyat (MMK)</dd>
+                </div>
+                <div>
+                  <dt>Connection</dt>
+                  <dd>
+                    <Badge status={demo ? "Demo mode" : "Connected"} />
+                  </dd>
+                </div>
+              </dl>
+              {(viewer.authenticated || !demo) && (
+                <form
+                  action={signOut}
+                  onSubmit={() => {
+                    shop.change({});
+                    queryClient.clear();
+                  }}
+                  className="info-pad"
+                >
+                  <button className="button secondary">
+                    <LogOut size={16} />
+                    Sign out
+                  </button>
+                </form>
+              )}
+            </section>
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>{demo ? "Portal sign-in pages" : "Workspace access"}</h2>
+              </div>
+              <div className="info-pad">
+                {demo ? (
+                  <>
+                    <p>
+                      Each portal uses its own sign-in page. Accounts and roles
+                      are issued by HQ; signing in determines your workspace.
+                    </p>
+                    <div className="portal-access-links">
+                      <Link href="/sme/login">SME sign in</Link>
+                      <Link href="/driver/login">Driver sign in</Link>
+                      <Link href="/hq/login">HQ sign in</Link>
+                    </div>
+                    <p className="muted">
+                      Orders and stock persist in the local demo database. Demo
+                      login credentials reset when this server restarts.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    Your portal is assigned by headquarters. Contact HQ to
+                    update your role, affiliation or account access.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+        <footer className="workspace-footer">
+          <span>
+            <span className="footer-logo">
+              <Boxes size={14} />
             </span>
-            <span>
-              {demo ? "Local demo · Saved workflow" : "SupplyLink workspace"}
-              <span className="footer-dot" />
-              Yangon, Myanmar
-            </span>
-          </footer>
-        </main>
-      </div>
+            Oceanpride Longyi. Stronger connections.
+          </span>
+          <span>
+            {demo ? "Local demo · Saved workflow" : "SupplyLink workspace"}
+            <span className="footer-dot" />
+            Yangon, Myanmar
+          </span>
+        </footer>
+      </main>
       {toast && (
         <div className="toast" role="status">
           <Check size={18} />
@@ -2718,7 +2219,8 @@ export function Workspace({
       )}
       {selected && (
         <Modal
-          title={selected.reference}
+          className="side-panel"
+          title={shortReference(selected.reference)}
           close={() => {
             setSelected(null);
             if (restoreOrderId)
@@ -2838,7 +2340,7 @@ export function Workspace({
                       : "Payment awaiting review"}
                   </strong>
                   <small>
-                    {o.business} · {o.reference}
+                    {o.business} · {shortReference(o.reference)}
                   </small>
                 </span>
                 <ChevronRight size={18} />
@@ -2932,7 +2434,7 @@ export function Workspace({
           </form>
         </Modal>
       )}
-    </div>
+    </WorkspaceNavigation>
   );
 }
 
@@ -3021,7 +2523,7 @@ function Guide() {
         </span>
         <h3>Completion takes both sides</h3>
         <p>
-          The driver confirms handover and the SME confirms receipt. Done
+          The driver confirms delivery and the SME confirms receipt. Done
           requires both confirmations for every pair and no unresolved issue.
         </p>
       </div>

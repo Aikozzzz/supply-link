@@ -13,14 +13,15 @@ export default async function DriverPortal({
   const section = path?.[0] ?? "overview";
   if (
     (path?.length ?? 0) > 1 ||
-    !["overview", "deliveries", "help", "settings"].includes(section)
+    !["overview", "deliveries", "history", "help", "settings"].includes(section)
   )
     notFound();
   const order = (await searchParams).order;
   if (order !== undefined && !z.uuid().safeParse(order).success) notFound();
   return (
     <WorkspacePage
-      section={section}
+      section={section === "history" ? "deliveries" : section}
+      historyView={section === "history"}
       requiredRole="driver"
       restoreOrderId={
         section === "overview" || section === "deliveries"

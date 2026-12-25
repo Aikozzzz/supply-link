@@ -92,7 +92,7 @@ it("caps phase 1 at the branch’s available 40 pairs and sends only those pairs
   expect(input.value).toBe("40");
   expect(input.max).toBe("40");
   expect(host.textContent).toContain("60 outstanding · 40 available");
-  expect(host.textContent).toContain("Phased delivery · 40 pairs");
+  expect(host.textContent).toContain("Partial delivery · 40 pairs");
   expect(host.textContent).not.toContain(
     "The nearest branch with available backup",
   );
@@ -160,7 +160,7 @@ it("preselects the nearest branch with backup and updates the plan when changed"
   await render("hq", [branch, fartherBranch]);
   const select = host.querySelector("select")!;
   expect(select.value).toBe("branch");
-  expect(host.textContent).toContain("Phased delivery · 40 pairs");
+  expect(host.textContent).toContain("Partial delivery · 40 pairs");
 
   await act(async () => {
     select.value = "far-branch";
@@ -180,7 +180,7 @@ it("offers phase planning after HQ cancels a returned-consignment handoff", asyn
   expect(host.textContent).not.toContain(
     "original consignment must be physically returned to HQ",
   );
-  expect(host.textContent).toContain("Arrange fulfilment in phases");
+  expect(host.textContent).toContain("Plan split deliveries");
 });
 it("requires HQ to confirm the original return before suggesting a replacement phase", async () => {
   order.status = "On hold";
@@ -267,7 +267,7 @@ it("shows 40 of 60 received and phase 2 Shipping separately from the remaining o
   expect(host.textContent).toContain("40 of 60 pairs");
   expect(host.textContent).toContain("20 pairs");
   expect(host.textContent).toContain("Order remaining");
-  expect(host.textContent).toContain("Phase 2 · 20 pairs");
+  expect(host.textContent).toContain("Delivery 2 · 20 pairs");
   expect(host.textContent).toContain("Oceanpride Longyi HQ · Shipping");
   expect(host.querySelector("button")).toBeNull();
   expect(host.textContent).not.toContain("HQ completion");

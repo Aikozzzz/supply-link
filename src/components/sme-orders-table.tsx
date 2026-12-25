@@ -1,5 +1,7 @@
 "use client";
 
+import { quantityUnit, variantUnit } from "@/lib/checkout";
+import { shortReference, OrderCards, statusLabel } from "./order-cards";
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { money, total, type Order } from "@/lib/domain";
@@ -25,7 +27,7 @@ function PaymentStatus({ order }: { order: Order }) {
     <span
       className={`sme-payment-status ${statusToneClass(label)}${workflow?.paymentVerified ? " verified" : ""}`}
     >
-      {label}
+      {label === "Awaiting verification" ? "Pending" : label}
     </span>
   );
 }
@@ -59,9 +61,12 @@ export function SmeOrdersTable({
   openOrder: (order: Order) => void;
 }) {
   const [itemsOrder, setItemsOrder] = useState<Order | null>(null);
+  if (!orders.length)
+    return <p className="info-pad">No orders match this selection.</p>;
   return (
     <>
-      <div className="table-scroll">
+      <OrderCards orders={orders} open={openOrder} shop />
+      <div className="table-scroll desktop-orders">
         <table className="orders-table sme-orders-table">
           <thead>
             <tr>
@@ -82,9 +87,9 @@ export function SmeOrdersTable({
                     type="button"
                     className="text-link"
                     onClick={() => openOrder(order)}
-                    aria-label={`View order ${order.reference}`}
+                    aria-label={`View order ${shortReference(order.reference)}`}
                   >
-                    {order.reference}
+                    {shortReference(order.reference)}
                   </button>
                 </td>
                 <td>
@@ -92,9 +97,9 @@ export function SmeOrdersTable({
                     type="button"
                     className="text-link"
                     onClick={() => setItemsOrder(order)}
-                    aria-label={`View ${order.items} ordered pairs for ${order.reference}`}
+                    aria-label={`View ${order.items} ordered items for ${shortReference(order.reference)}`}
                   >
-                    {order.items} pairs
+                    {order.items} items
                   </button>
                 </td>
                 <td className="amount">
@@ -103,14 +108,15 @@ export function SmeOrdersTable({
                 </td>
                 <td>
                   <span
+                    data-status={order.status}
                     className={`badge badge-${order.status.toLowerCase().replaceAll(" ", "-")} ${statusToneClass(order.status)}`}
                   >
                     <span className="status-dot" />
-                    {order.status}
+                    {statusLabel(order.status)}
                   </span>
                   {order.workflow?.fulfilment?.current && (
                     <small>
-                      Phase {order.workflow.fulfilment.current.number} ·{" "}
+                      Delivery {order.workflow.fulfilment.current.number} ·{" "}
                       {order.workflow.fulfilment.current.state === "requested"
                         ? "Awaiting branch acceptance"
                         : order.workflow.fulfilment.deliveryStatus}
@@ -138,11 +144,6 @@ export function SmeOrdersTable({
                 </td>
               </tr>
             ))}
-            {!orders.length && (
-              <tr>
-                <td colSpan={7}>No orders match this selection.</td>
-              </tr>
-            )}
           </tbody>
         </table>
       </div>
@@ -173,7 +174,7 @@ function OrderItems({ order, close }: { order: Order; close: () => void }) {
       }}
     >
       <div className="modal-header">
-        <h2 id={titleId}>Order items · {order.reference}</h2>
+        <h2 id={titleId}>Order items · {shortReference(order.reference)}</h2>
         <button
           type="button"
           className="icon-button"
@@ -198,7 +199,10 @@ function OrderItems({ order, close }: { order: Order; close: () => void }) {
                   <strong>{line.name}</strong>
                   <small>{line.variant}</small>
                 </td>
-                <td>{line.quantity} pairs</td>
+                <td>
+                  {line.quantity}{" "}
+                  {quantityUnit(line.quantity, variantUnit(line.variant))}
+                </td>
               </tr>
             ))}
             {!order.workflow?.lines.length && (
@@ -213,7 +217,13 @@ function OrderItems({ order, close }: { order: Order; close: () => void }) {
           <tfoot>
             <tr>
               <th>Total ordered</th>
-              <td>{order.items} pairs</td>
+              <td>
+                {order.items}{" "}
+                {quantityUnit(
+                  order.items,
+                  variantUnit(order.workflow?.lines[0]?.variant ?? ""),
+                )}
+              </td>
             </tr>
           </tfoot>
         </table>
